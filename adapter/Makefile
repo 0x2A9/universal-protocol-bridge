@@ -91,6 +91,7 @@ ifeq ($(DEVICE),stm32f303vct6)
             $(DEVICE_DIR)/core/Src/platform/system.cpp \
             $(DEVICE_DIR)/core/Src/platform/uart.cpp \
             $(DEVICE_DIR)/core/Src/platform/usb.cpp \
+            $(DEVICE_DIR)/core/Src/platform/i2c.cpp \
             $(DEVICE_DIR)/core/Src/hal_callbacks.cpp \
             $(DEVICE_DIR)/core/Src/stm32f3xx_hal_msp.c \
             $(DEVICE_DIR)/core/Src/stm32f3xx_it.c \
@@ -111,6 +112,8 @@ ifeq ($(DEVICE),stm32f303vct6)
             $(DEVICE_DIR)/hal/Src/stm32f3xx_hal_dma.c \
             $(DEVICE_DIR)/hal/Src/stm32f3xx_hal_uart_ex.c \
             $(DEVICE_DIR)/hal/Src/stm32f3xx_hal_uart.c \
+            $(DEVICE_DIR)/hal/Src/stm32f3xx_hal_i2c.c \
+            $(DEVICE_DIR)/hal/Src/stm32f3xx_hal_i2c_ex.c \
             $(DEVICE_DIR)/cmsis/Device/ST/STM32F3xx/Source/system_stm32f3xx.c \
             $(DEVICE_DIR)/middlewares/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c \
             $(DEVICE_DIR)/middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_core.c \

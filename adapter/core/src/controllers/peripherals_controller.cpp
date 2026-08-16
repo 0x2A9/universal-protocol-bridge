@@ -3,7 +3,17 @@
 #include "platform/system.hpp"
 
 bool PeripheralsController::Init(void) {
-  return uart_.Init();
+  bool res = true;
+
+  if (!i2c_.Init()) {
+    res = false;
+  }
+
+  if (!uart_.Init()) {
+    res = false;
+  }
+  
+  return res;
 }
 
 void PeripheralsController::ConfigureUart(const dcp::uart::Config &cfg) {

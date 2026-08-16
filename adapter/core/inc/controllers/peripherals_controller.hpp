@@ -5,6 +5,7 @@
 
 #include "dcp/payloads/uart/messages.hpp"
 #include "platform/uart.hpp"
+#include "platform/i2c.hpp"
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,7 +14,8 @@ extern "C" {
 
 class PeripheralsController {
  public:
-  explicit PeripheralsController(Uart &uart) : uart_(uart) {}
+  explicit PeripheralsController(Uart &uart, I2c &i2c) 
+      : uart_(uart), i2c_(i2c) {}
 
   bool Init(void);
   void ConfigureUart(const dcp::uart::Config &cfg);
@@ -26,6 +28,8 @@ class PeripheralsController {
  private:
   Uart &uart_;
   UartConfig uart_cfg_;
+
+  I2c &i2c_;
 };
 
 #ifdef __cplusplus

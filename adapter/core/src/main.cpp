@@ -6,11 +6,13 @@
 #include "platform/system.hpp"
 #include "platform/uart.hpp"
 #include "platform/usb.hpp"
+#include "platform/i2c.hpp"
 
 Led led;
 Usb usb;
+I2c i2c;
 Uart uart;
-PeripheralsController peripherals(uart);
+PeripheralsController peripherals(uart, i2c);
 DcpSender dcp_sender(usb);
 DcpHandler dcp_handler(usb, peripherals, dcp_sender);
 App app(led, dcp_handler, peripherals);

@@ -31,7 +31,7 @@ class Uart {
   void ClearNewRxDataFlag(void);
 
  private:
-  static constexpr uint16_t kRxTmpBufSize = 8;
+  static constexpr uint16_t kRxTmpBufSize = 8U;
   static inline Uart *instance_ = nullptr;
 
   bool is_new_rx_data_ = false;
