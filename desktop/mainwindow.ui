@@ -400,6 +400,63 @@
         </item>
        </layout>
       </widget>
+      <widget class="QWidget" name="tab_DCP">
+       <attribute name="title">
+        <string>DCP</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="verticalLayout_DCP">
+        <item>
+         <widget class="QPlainTextEdit" name="dcpLog">
+          <property name="font">
+           <font>
+            <family>Monospace</family>
+           </font>
+          </property>
+          <property name="readOnly">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="dcpControls">
+          <item>
+           <widget class="QCheckBox" name="cbDcpHex">
+            <property name="text">
+             <string>Hex view</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="cbDcpParsed">
+            <property name="text">
+             <string>Parsed view</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="dcpControlsSpacer">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item>
+           <widget class="QPushButton" name="dcpClear">
+            <property name="text">
+             <string>Clear</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
      </widget>
     </item>
     <item>
