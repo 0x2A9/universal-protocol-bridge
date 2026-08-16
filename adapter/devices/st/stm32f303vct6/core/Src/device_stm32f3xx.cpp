@@ -1,31 +1,18 @@
 #include <stdio.h>
 #include "board.h"
 #include "device.hpp"
+#include "controllers/led_controller.hpp"
+#include "controllers/peripherals_controller.hpp"
+#include "dcp/dcp_handler.hpp"
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
 
-static char buf[64];
-
-void LedController::ToggleInfo(void) {
-  HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_8);
-}
-
-void LedController::SetWarn(void) {
-  HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10, GPIO_PIN_SET);
-}
-
-void LedController::ResetWarn(void) {
-  HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10, GPIO_PIN_RESET);
-}
-
 Usb::Usb(void) {
-  /* Avoid multiple instances */
   if (instance_ != nullptr) Error_Handler();
 
   instance_ = this;
 }
 
-/* May return nullptr */
 Usb *Usb::TryInstance(void) {
   return instance_;
 }
@@ -42,6 +29,7 @@ bool Usb::IsReady(void) const {
 bool Usb::EnqueueTx(const uint8_t *src, const uint16_t len) {
   if (tx_buf_.Free() < len) return false;
   tx_buf_.Push(src, len);
+
   return true;
 }
 
@@ -51,10 +39,9 @@ void Usb::ProcessTx(void) {
   uint16_t avail = tx_buf_.Count();
   if (avail == 0) return;
 
-  /* CDC FS packet is 64 bytes max */
   uint8_t tmp[64];
-  uint16_t n = (avail > sizeof(tmp)) ? 
-               (uint16_t)sizeof(tmp) : 
+  uint16_t n = (avail > sizeof(tmp)) ?
+               (uint16_t)sizeof(tmp) :
                avail;
 
   n = tx_buf_.Peek(tmp, n);
@@ -64,12 +51,12 @@ void Usb::ProcessTx(void) {
   if (st == USBD_OK) {
     tx_buf_.Drop(n); // Commit only on success
   }
-  /* If BUSY: do nothing, try again next loop */
 }
 
 bool Usb::EnqueueRx(const uint8_t *src, const uint16_t len) {
   if (rx_buf_.Free() < len) return false;
   rx_buf_.Push(src, len);
+
   return true;
 }
 
@@ -78,13 +65,11 @@ uint16_t Usb::DequeueRx(uint8_t *dst, const uint16_t len) {
 }
 
 Uart::Uart(void) {
-  /* Avoid multiple instances */
   if (instance_ != nullptr) Error_Handler();
 
   instance_ = this;
 }
 
-/* May return nullptr */
 Uart *Uart::TryInstance(void) {
   return instance_;
 }
@@ -105,7 +90,38 @@ bool Uart::Init(void) {
   return true;
 }
 
-/* Rearms UART data reception */
+bool Uart::Reconfigure(const UartConfig &cfg) {
+  HAL_UART_DeInit(&huart2);
+
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = cfg.baud;
+
+  switch (cfg.data_bits) {
+    case 9:  huart2.Init.WordLength = UART_WORDLENGTH_9B; break;
+    default: huart2.Init.WordLength = UART_WORDLENGTH_8B; break;
+  }
+
+  huart2.Init.StopBits = (cfg.stop_bits >= 2) ? UART_STOPBITS_2 : UART_STOPBITS_1;
+
+  switch (cfg.parity) {
+    case 1:  huart2.Init.Parity = UART_PARITY_EVEN; break;
+    case 2:  huart2.Init.Parity = UART_PARITY_ODD; break;
+    default: huart2.Init.Parity = UART_PARITY_NONE; break;
+  }
+
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart2.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart2.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+
+  if (HAL_UART_Init(&huart2) != HAL_OK) return false;
+
+  StartRx();
+
+  return true;
+}
+
 void Uart::StartRx(void) {
   HAL_UART_Receive_IT(&huart2, rx_tmp_, sizeof(rx_tmp_));
 }
@@ -117,12 +133,14 @@ uint8_t Uart::Transmit(uint8_t *src, const uint16_t len) {
 bool Uart::CopyRx(void) {
   if (!EnqueueRx(rx_tmp_, sizeof(rx_tmp_))) return false;
   is_new_rx_data_ = true;
+
   return true;
 }
 
 bool Uart::EnqueueRx(const uint8_t *src, const uint16_t len) {
   if (rx_buf_.Free() < len) return false;
   rx_buf_.Push(src, len);
+
   return true;
 }
 
@@ -137,48 +155,29 @@ void Uart::ClearNewRxDataFlag(void) {
   is_new_rx_data_ = false;
 }
 
+/* ------------------------------------------------------------------- */
+/* Device                                                               */
+/* ------------------------------------------------------------------- */
+
 void Device::Init(void) {
   HAL_Init();
   SystemClock_Config();
   MX_GPIO_Init();
 
-  usb_.Init();
-  uart_.Init();
+  dcp_.Init();
+  peripherals_.Init();
 }
 
 void Device::Run(void) {
-  /* Simple USB-UART test */
-  if (!usb_.IsReady()) return;
+  if (!dcp_.IsReady()) return;
 
   leds_.ResetWarn();
   leds_.ToggleInfo();
 
-  int n = 0;
+  DcpHandler::ProcessResult result = dcp_.Process();
+  if (result.uart_rx_processed) leds_.SetWarn();
 
-  n = usb_.DequeueRx((uint8_t*)buf, sizeof(buf));
-
-  if (n > 0) {
-    usb_.EnqueueTx((uint8_t*)buf, (uint16_t)n);
-  }
-
-  if (uart_.IsNewRxData()) {
-    leds_.SetWarn();
-    n = uart_.DequeueRx((uint8_t*)buf, sizeof(buf));
-    usb_.EnqueueTx((uint8_t*)buf, (uint16_t)n);
-    uart_.ClearNewRxDataFlag();
-  }
-
-  usb_.ProcessTx();
-
-  uint32_t t = HAL_GetTick();
-
-  n = snprintf(buf, sizeof(buf), "%lu\n", (unsigned long)t);
-
-  if (n > 0) {
-    usb_.EnqueueTx((uint8_t*)buf, (uint16_t)n);
-  }
-
-  usb_.ProcessTx();
+  dcp_.Tick(HAL_GetTick());
 }
 
 void Device::DelayMs(const uint32_t ms) {
