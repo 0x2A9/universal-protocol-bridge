@@ -1,17 +1,18 @@
 #include "app.hpp"
 #include "controllers/peripherals_controller.hpp"
-#include "dcp/dcp_sender.hpp"
 #include "dcp/dcp_handler.hpp"
+#include "dcp/dcp_sender.hpp"
+#include "platform/i2c.hpp"
 #include "platform/led.hpp"
 #include "platform/system.hpp"
 #include "platform/uart.hpp"
 #include "platform/usb.hpp"
-#include "platform/i2c.hpp"
 
 Led led;
 Usb usb;
 I2c i2c;
 Uart uart;
+
 PeripheralsController peripherals(uart, i2c);
 DcpSender dcp_sender(usb);
 DcpHandler dcp_handler(usb, peripherals, dcp_sender);

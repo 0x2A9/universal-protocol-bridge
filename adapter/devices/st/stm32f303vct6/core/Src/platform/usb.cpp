@@ -14,8 +14,27 @@ Usb *Usb::TryInstance(void) {
   return instance_;
 }
 
+/** 
+ * The board pulls D+ (PA12) up, so the host doesn't see an MCU reset
+ * Hold D+ low for a moment to look unplugged and plugged again
+ */
+static void ForceReconnect(void) {
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_12, GPIO_PIN_RESET);
+
+  GPIO_InitTypeDef gpio = {};
+  gpio.Pin = GPIO_PIN_12;
+  gpio.Mode = GPIO_MODE_OUTPUT_OD;
+  gpio.Pull = GPIO_NOPULL;
+  gpio.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOA, &gpio);
+
+  HAL_Delay(20);
+}
+
 bool Usb::Init(void) {
-  MX_USB_DEVICE_Init();
+  ForceReconnect();
+  MX_USB_DEVICE_Init(); /* PA12 back to USB */
   return true;
 }
 
