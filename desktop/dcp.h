@@ -65,7 +65,7 @@ class DcpParser {
 public:
     void feed(const QByteArray &data);
 
-    DcpPopResult popFrame(DcpFrame &out, DcpError &errOut);
+    DcpPopResult popFrame(DcpFrame &out, DcpError &errOut, QByteArray &rawOut);
 
 private:
     enum class State {
@@ -85,6 +85,7 @@ private:
 
     QByteArray rx_;
     int rxPos_ = 0;
+    QByteArray rawFrame_;
 
     State state_ = State::WaitSof;
     uint8_t crc_ = 0;

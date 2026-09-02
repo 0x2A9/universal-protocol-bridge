@@ -91,10 +91,14 @@ void DcpParser::reset() {
 }
 
 DcpPopResult DcpParser::step(uint8_t b, DcpFrame &out, DcpError &errOut) {
+    if (state_ != State::WaitSof) rawFrame_.append(char(b));
+
     switch (state_) {
     case State::WaitSof:
         if (b == kDcpSof) {
             crc_ = 0;
+            rawFrame_.clear();
+            rawFrame_.append(char(b));
             state_ = State::Ver;
         }
 
@@ -202,14 +206,17 @@ DcpPopResult DcpParser::step(uint8_t b, DcpFrame &out, DcpError &errOut) {
     return DcpPopResult::None;
 }
 
-DcpPopResult DcpParser::popFrame(DcpFrame &out, DcpError &errOut) {
+DcpPopResult DcpParser::popFrame(DcpFrame &out, DcpError &errOut, QByteArray &rawOut) {
     DcpPopResult result = DcpPopResult::None;
 
     while (rxPos_ < rx_.size()) {
         uint8_t b = static_cast<uint8_t>(rx_.at(rxPos_++));
         result = step(b, out, errOut);
 
-        if (result != DcpPopResult::None) break;
+        if (result != DcpPopResult::None) {
+            rawOut = rawFrame_;
+            break;
+        }
     }
 
     if (rxPos_ > 0) {
