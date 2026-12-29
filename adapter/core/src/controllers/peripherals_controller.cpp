@@ -1,11 +1,6 @@
 #include "controllers/peripherals_controller.hpp"
 
-#include "board.h"
-
-/* ------------------------------------------------------------------- */
-/* PeripheralsController -- board-specific orchestration, wraps Uart.   */
-/* No HAL calls appear anywhere else in the app layer.                 */
-/* ------------------------------------------------------------------- */
+#include "platform/system.hpp"
 
 bool PeripheralsController::Init(void) {
   return uart_.Init();
@@ -37,8 +32,7 @@ void PeripheralsController::ResetUart(void) {
 }
 
 uint16_t PeripheralsController::WriteUart(const uint8_t *data, uint16_t len) {
-  const uint8_t status = uart_.Transmit(const_cast<uint8_t *>(data), len);
-  return (status == HAL_OK) ? len : 0;
+  return uart_.Transmit(const_cast<uint8_t *>(data), len) ? len : 0;
 }
 
 uint16_t PeripheralsController::ReadUart(uint8_t *dst, uint16_t cap) {
@@ -51,5 +45,5 @@ uint16_t PeripheralsController::ReadUart(uint8_t *dst, uint16_t cap) {
 }
 
 void PeripheralsController::ResetSystem(void) {
-  NVIC_SystemReset();
+  System::Reset();
 }

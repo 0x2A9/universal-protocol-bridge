@@ -1,6 +1,6 @@
 #include "dcp/dcp_sender.hpp"
 
-#include "device.hpp"
+#include "platform/usb.hpp"
 
 #include "dcp/core/frame_encoder.hpp"
 #include "dcp/internal/byte_writer.hpp"

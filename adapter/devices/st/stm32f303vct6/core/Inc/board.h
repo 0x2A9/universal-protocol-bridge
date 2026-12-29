@@ -1,3 +1,7 @@
+/**
+ * The main entrypoint header file of the current device
+ */
+
 #ifndef ADAPTER_DEVICES_ST_STM32F303VCT6_CORE_INC_BOARD_H
 #define ADAPTER_DEVICES_ST_STM32F303VCT6_CORE_INC_BOARD_H
 

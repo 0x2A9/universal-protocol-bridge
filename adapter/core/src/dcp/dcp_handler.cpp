@@ -1,7 +1,7 @@
 #include "dcp/dcp_handler.hpp"
 
-#include "board.h"
-#include "device.hpp"
+#include "platform/system.hpp"
+#include "platform/usb.hpp"
 #include "controllers/peripherals_controller.hpp"
 
 #include "dcp/dcp_sender.hpp"
@@ -53,7 +53,7 @@ bool DcpHandler::ProcessUartRx(void) {
   if (n == 0) return false;
 
   dcp::uart::RxEvent event{};
-  event.timestamp_us = HAL_GetTick() * 1000; /* relay time, not per-byte receive time */
+  event.timestamp_us = System::NowMs() * 1000; /* relay time, not per-byte receive time */
   event.data_length = n;
   for (uint16_t i = 0; i < n; i++) event.data[i] = buf[i];
 

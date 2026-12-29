@@ -1,15 +1,15 @@
-#include "controllers/led_controller.hpp"
+#include "platform/led.hpp"
 
 #include "board.h"
 
-void LedController::ToggleInfo(void) {
+void Led::ToggleInfo(void) {
   HAL_GPIO_TogglePin(GPIOE, GPIO_PIN_8);
 }
 
-void LedController::SetWarn(void) {
+void Led::SetWarn(void) {
   HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10, GPIO_PIN_SET);
 }
 
-void LedController::ResetWarn(void) {
+void Led::ResetWarn(void) {
   HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10, GPIO_PIN_RESET);
 }

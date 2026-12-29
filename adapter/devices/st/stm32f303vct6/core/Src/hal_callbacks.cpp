@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include "board.h"
-#include "device.hpp"
+#include "platform/uart.hpp"
+#include "platform/usb.hpp"
 
 extern "C" void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
   if (huart->Instance != USART2) return;

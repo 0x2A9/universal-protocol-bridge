@@ -3,17 +3,14 @@
 
 #include <stdint.h>
 
-#include "device.hpp"
 #include "dcp/uart/messages.hpp"
+#include "platform/uart.hpp"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Board-specific orchestration wrapping Uart -- no HAL calls appear anywhere
- * else in the app layer. Translates between dcp::uart::Config (the wire
- * format's shape) and UartConfig (the HAL-facing shape); Uart itself needs
- * no changes. */
+
 class PeripheralsController {
  public:
   explicit PeripheralsController(Uart &uart) : uart_(uart) {}
