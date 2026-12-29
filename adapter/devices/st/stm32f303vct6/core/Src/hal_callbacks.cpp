@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include "board.h"
-#include "device.hpp"
+#include "platform/uart.hpp"
+#include "platform/usb.hpp"
 
 extern "C" void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
   if (huart->Instance != USART2) return;
@@ -11,12 +12,8 @@ extern "C" void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
   }
 }
 
-/* Frame/parity/noise errors are non-blocking in HAL_UART_IRQHandler: the
- * corrupted byte is still stored into the Receive_IT buffer and the
- * transfer is left running as if nothing happened unless this callback
- * explicitly aborts it (see stm32f3xx_hal_uart.c's own module docs). Without
- * this override, line noise or a baud/parity mismatch on USART2 gets
- * silently forwarded to the host as if it were real UART data. */
+/* By default HAL keeps bytes with frame, parity or noise errors as if they
+ * were fine. Drop the current block and restart instead. */
 extern "C" void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
   if (huart->Instance != USART2) return;
 

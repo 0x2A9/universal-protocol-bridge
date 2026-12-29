@@ -243,13 +243,6 @@
                  </property>
                 </widget>
                </item>
-               <item>
-                <widget class="QPushButton" name="brsSave">
-                 <property name="text">
-                  <string>Save</string>
-                 </property>
-                </widget>
-               </item>
               </layout>
              </widget>
             </item>
@@ -275,13 +268,6 @@
                  </property>
                 </widget>
                </item>
-               <item>
-                <widget class="QPushButton" name="dtsSend">
-                 <property name="text">
-                  <string>Save</string>
-                 </property>
-                </widget>
-               </item>
               </layout>
              </widget>
             </item>
@@ -304,13 +290,6 @@
                    <width>16777215</width>
                    <height>30</height>
                   </size>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QPushButton" name="spsSave">
-                 <property name="text">
-                  <string>Save</string>
                  </property>
                 </widget>
                </item>
@@ -345,6 +324,13 @@
                 </widget>
                </item>
               </layout>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="uartSave">
+              <property name="text">
+               <string>Save</string>
+              </property>
              </widget>
             </item>
            </layout>

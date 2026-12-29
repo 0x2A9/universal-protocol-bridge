@@ -1,17 +1,6 @@
 # Device Control Protocol (DCP)
 
-A binary framing protocol between a host (desktop application) and an
-adapter device (currently: the STM32F303VCT6 firmware in `adapter/`),
-carried over USB CDC.
-
-> **Status**: this document describes the protocol implemented by
-> `adapter/modules/dcp/` (framing + codecs) and `adapter/core/inc/dcp/` +
-> `adapter/core/src/dcp/` (`DcpClient`/`DcpHandler`) on branch `upb-9`. The
-> desktop client
-> (`desktop/dcp.h`, `desktop/dcp.cpp`) has not been updated to this wire
-> format yet and still speaks the older 0x7E/CRC8 protocol — adapter and
-> desktop are not currently interoperable. I²C is reserved in the command
-> and peripheral numbering below but not implemented.
+A binary framing protocol between a host (desktop application) and an adapter embedded device carried over USB CDC.
 
 ## Wire format
 
@@ -25,18 +14,18 @@ Every frame has this layout, all multi-byte fields little-endian:
 | 3      | 1    | message_type    | Request / Response / Event (see below)               |
 | 4      | 1    | peripheral      | System / UART / (I2C, reserved)                        |
 | 5      | 1    | resource_id     | Peripheral instance; always `0` today (one UART)         |
-| 6      | 2    | command         | See Commands below                                         |
-| 8      | 4    | request_id      | Echoed back on a Response; caller-assigned                  |
+| 6      | 2    | message_id      | What the message is about; see Messages below              |
+| 8      | 4    | tnx_id          | Transaction id: set by the host, echoed in the Response; 0 in Events |
 | 12     | 2    | payload_length  | Number of payload bytes (N), max 256                          |
-| 14     | N    | payload         | Command-specific; a Response payload starts with `status` |
+| 14     | N    | payload         | Message-specific; a Response payload starts with `status` |
 | 14+N   | 2    | crc16           | CRC-16/CCITT-FALSE over bytes 2..(13+N) (version..payload) |
 
 - CRC-16/CCITT-FALSE: poly `0x1021`, init `0xFFFF`, no input/output reflect.
 - `kMaxPayloadSize = 256`, `kMaxFrameSize = 272` (14-byte header incl. sync
   + 256-byte payload + 2-byte CRC).
 - A **Response**'s payload always starts with a 2-byte `status` code,
-  followed by any command-specific data. A **Request** or **Event**
-  payload has no status prefix — it's just the command-specific data.
+  followed by any message-specific data. A **Request** or **Event**
+  payload has no status prefix — it's just the message-specific data.
 
 ## Message types
 
@@ -57,7 +46,11 @@ protocol error.
 | 0x01  | UART    |
 | 0x02  | I2C (reserved, not implemented) |
 
-## Commands
+## Messages
+
+`message_type` says whether a frame is a request, a response or an event;
+`message_id` says what it is about. A Response carries the same `message_id`
+and `tnx_id` as its Request.
 
 | Value  | Name               | Peripheral | Request payload           | Response/Event payload (after status, for Responses) |
 |--------|--------------------|-----------|-----------------------------|----------------------------------------------------------|
@@ -84,7 +77,7 @@ protocol error.
 | Value | Name              |
 |-------|-------------------|
 | 0     | Ok                |
-| 1     | InvalidCommand    |
+| 1     | UnknownMessage    |
 | 2     | InvalidParameter  |
 | 3     | InvalidState      |
 | 4     | NotSupported      |
@@ -97,6 +90,11 @@ protocol error.
 
 ## Rules
 
+- A request with a `resource_id` other than `0` is rejected with
+  `InvalidParameter`; a request sent to a peripheral that doesn't support
+  it is rejected with `NotSupported`.
+- Delayed writes are not implemented yet: a `UartWrite` with a non-zero
+  `execute_after_us` is rejected with `NotSupported` and nothing is sent.
 - All multi-byte fields are little-endian.
 - A peripheral-address field (relevant to the future I²C work) is always
   represented **unshifted** on the wire (the canonical 7-bit address,

@@ -6,6 +6,7 @@
 #include <QTextCursor>
 #include <QMessageBox>
 #include <QTimer>
+#include <QtEndian>
 
 #include <cctype>
 
@@ -20,56 +21,57 @@ QString dcpPayloadPreview(const QByteArray &payload)
     return out;
 }
 
-QString dcpHexByte(uint8_t b)
+QString dcpHex(uint32_t value, int digits)
 {
-    return QStringLiteral("0x%1").arg(b, 2, 16, QChar('0')).toUpper();
+    return QStringLiteral("0x")
+           + QStringLiteral("%1").arg(value, digits, 16, QChar('0')).toUpper();
 }
 
-// Fields are parsed straight out of the wire bytes (rather than the decoded
-// DcpFrame) so the log reflects exactly what was sent/received, including
-// frames the parser rejected before it could fill in a DcpFrame.
+// Built from raw bytes, so the log can show rejected frames too
 struct DcpFieldView {
-    bool hasVer = false;
+    bool hasHeader = false;
     uint8_t ver = 0;
-    bool hasCmd = false;
-    uint8_t cmd = 0;
-    bool hasIface = false;
-    uint8_t iface = 0;
-    bool hasTxn = false;
-    uint8_t txn = 0;
-    bool hasLen = false;
+    uint8_t type = 0;
+    uint8_t peripheral = 0;
+    uint8_t resource = 0;
+    uint16_t messageId = 0;
+    uint32_t tnxId = 0;
     uint16_t len = 0;
     bool hasPayload = false;
-    QByteArray payload;
-    bool hasCrc = false;
-    uint8_t crc = 0;
-    uint8_t crcExpected = 0;
-    bool crcOk = false;
+    QByteArray payload; // without status
+    bool hasStatus = false;
+    DcpStatus status = DcpStatus::Ok;
+    uint16_t crc = 0;
+    uint16_t crcExpected = 0;
 };
 
 DcpFieldView dcpParseRawFields(const QByteArray &raw)
 {
     DcpFieldView v;
+    if (raw.size() < kDcpHeaderSize)
+        return v;
 
-    if (raw.size() >= 2) { v.hasVer = true;   v.ver = uint8_t(raw.at(1)); }
-    if (raw.size() >= 3) { v.hasCmd = true;   v.cmd = uint8_t(raw.at(2)); }
-    if (raw.size() >= 4) { v.hasIface = true; v.iface = uint8_t(raw.at(3)); }
-    if (raw.size() >= 5) { v.hasTxn = true;   v.txn = uint8_t(raw.at(4)); }
-    if (raw.size() >= 7) {
-        v.hasLen = true;
-        v.len = uint16_t((uint16_t(uint8_t(raw.at(5))) << 8) | uint8_t(raw.at(6)));
-    }
+    const char *p = raw.constData();
+    v.hasHeader = true;
+    v.ver = uint8_t(p[2]);
+    v.type = uint8_t(p[3]);
+    v.peripheral = uint8_t(p[4]);
+    v.resource = uint8_t(p[5]);
+    v.messageId = qFromLittleEndian<uint16_t>(p + 6);
+    v.tnxId = qFromLittleEndian<uint32_t>(p + 8);
+    v.len = qFromLittleEndian<uint16_t>(p + 12);
 
-    if (v.hasLen && raw.size() >= 7 + int(v.len) + 1) {
+    const int crcOffset = kDcpHeaderSize + int(v.len);
+    if (raw.size() >= crcOffset + kDcpCrcSize) {
         v.hasPayload = true;
-        v.payload = raw.mid(7, v.len);
-        v.hasCrc = true;
-        v.crc = uint8_t(raw.at(7 + v.len));
+        v.payload = raw.mid(kDcpHeaderSize, v.len);
+        v.crc = qFromLittleEndian<uint16_t>(p + crcOffset);
+        v.crcExpected = dcpCrc16(raw.mid(2, crcOffset - 2));
 
-        const QByteArray body = raw.mid(1, raw.size() - 2);
-        v.crcExpected = dcpCrc8(reinterpret_cast<const uint8_t *>(body.constData()),
-                                body.size());
-        v.crcOk = (v.crc == v.crcExpected);
+        if (v.type == uint8_t(DcpMessageType::Response)) {
+            const QByteArray payload = v.payload;
+            v.hasStatus = dcpDecodeStatus(payload, v.status, v.payload);
+        }
     }
 
     return v;
@@ -86,19 +88,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(ui->dsConnect, &QPushButton::clicked,
             this, &MainWindow::saveDevice);
-    connect(ui->brsSave, &QPushButton::clicked,
-            this, &MainWindow::saveBaudRate);
-    connect(ui->dtsSend, &QPushButton::clicked,
-            this, &MainWindow::saveDataBits);
-    connect(ui->spsSave, &QPushButton::clicked,
-            this, &MainWindow::saveStopBits);
-
-    connect(ui->pbsEven, &QRadioButton::clicked,
-            this, &MainWindow::saveParity);
-    connect(ui->pbsOdd, &QRadioButton::clicked,
-            this, &MainWindow::saveParity);
-    connect(ui->pbsNone, &QRadioButton::clicked,
-            this, &MainWindow::saveParity);
+    connect(ui->uartSave, &QPushButton::clicked,
+            this, &MainWindow::saveUartSettings);
 
     connect(ui->cbTimestamp, &QCheckBox::toggled, this,
             [this](bool v){ settings.setValue(KEY_TIMESTAMP, v); });
@@ -211,67 +202,71 @@ void MainWindow::saveDevice()
     reconnect();
 }
 
-void MainWindow::saveBaudRate()
+void MainWindow::saveUartSettings()
 {
-    settings.setValue(KEY_BAUDRATE,
-                      ui->brsInput->toPlainText().toInt());
-    sendUartCfgFrame();
-}
+    // Settings are loaded from the adapter on connect, so saving offline is useless
+    if (!serial.isOpen()) {
+        QMessageBox::warning(this, "UART",
+                             "Serial port not open");
+        return;
+    }
 
-void MainWindow::saveDataBits()
-{
-    settings.setValue(KEY_DATABITS,
-                      ui->dtsInput->toPlainText().toInt());
-    sendUartCfgFrame();
-}
+    settings.setValue(KEY_BAUDRATE, ui->brsInput->toPlainText().toInt());
+    settings.setValue(KEY_DATABITS, ui->dtsInput->toPlainText().toInt());
+    settings.setValue(KEY_STOPBITS, ui->spsInput->toPlainText().toInt());
 
-void MainWindow::saveStopBits()
-{
-    settings.setValue(KEY_STOPBITS,
-                      ui->spsInput->toPlainText().toInt());
-    sendUartCfgFrame();
-}
-
-void MainWindow::saveParity()
-{
     if (ui->pbsEven->isChecked())
         settings.setValue(KEY_PARITY, PARITY_EVEN);
     else if (ui->pbsOdd->isChecked())
         settings.setValue(KEY_PARITY, PARITY_ODD);
     else
         settings.setValue(KEY_PARITY, PARITY_NONE);
+
     sendUartCfgFrame();
 }
 
 void MainWindow::sendUartCfgFrame()
 {
-    uint32_t baud = uint32_t(settings.value(KEY_BAUDRATE).toInt());
-    uint8_t dataBits = uint8_t(settings.value(KEY_DATABITS).toInt());
-    uint8_t stopBits = uint8_t(settings.value(KEY_STOPBITS).toInt());
+    DcpUartConfig config;
+    config.baudRate = uint32_t(settings.value(KEY_BAUDRATE).toInt());
+    config.dataBits = uint8_t(settings.value(KEY_DATABITS).toInt());
+    // 1 or 2 in the UI, 0 or 1 in the protocol
+    config.stopBits = uint8_t(settings.value(KEY_STOPBITS).toInt() - 1);
 
-    const QString parityStr = settings.value(KEY_PARITY).toString();
-    uint8_t parity = 0;
-    if (parityStr == PARITY_EVEN)
-        parity = 1;
-    else if (parityStr == PARITY_ODD)
-        parity = 2;
+    const QString parity = settings.value(KEY_PARITY).toString();
+    if (parity == PARITY_EVEN)
+        config.parity = 1;
+    else if (parity == PARITY_ODD)
+        config.parity = 2;
 
-    QByteArray payload;
-    payload.append(char(uint8_t(baud >> 24)));
-    payload.append(char(uint8_t(baud >> 16)));
-    payload.append(char(uint8_t(baud >> 8)));
-    payload.append(char(uint8_t(baud)));
-    payload.append(char(dataBits));
-    payload.append(char(stopBits));
-    payload.append(char(parity));
+    sendDcpRequest(DcpMessageId::Configure, DcpPeripheral::Uart,
+                   dcpEncodeUartConfig(config));
+}
 
-    sendDcpFrame(DcpCmd::SetCfg, DcpInterface::Uart, nextTxnId(), payload);
+void MainWindow::requestUartCfg()
+{
+    sendDcpRequest(DcpMessageId::GetConfig, DcpPeripheral::Uart);
+}
+
+// Shows and saves what the adapter really uses
+void MainWindow::applyUartCfg(const DcpUartConfig &config)
+{
+    settings.setValue(KEY_BAUDRATE, int(config.baudRate));
+    settings.setValue(KEY_DATABITS, int(config.dataBits));
+    settings.setValue(KEY_STOPBITS, int(config.stopBits) + 1);
+    settings.setValue(KEY_PARITY, config.parity == 1   ? PARITY_EVEN
+                                  : config.parity == 2 ? PARITY_ODD
+                                                       : PARITY_NONE);
+    loadUiFromSettings();
 }
 
 void MainWindow::reconnect()
 {
     if (serial.isOpen())
         serial.close();
+
+    dcpParser.reset();
+    pendingWrites.clear();
 
     setConnectionState(ConnectionState::Connecting);
 
@@ -289,24 +284,26 @@ void MainWindow::reconnect()
     }
 
     setConnectionState(ConnectionState::Connected);
+    requestUartCfg();
 }
 
 void MainWindow::onSerialDataReady()
 {
-    lastRxTimer.restart();
     dcpParser.feed(serial.readAll());
 
     DcpFrame frame;
-    DcpError err;
+    DcpParseError err;
     DcpPopResult r;
     QByteArray raw;
     while ((r = dcpParser.popFrame(frame, err, raw)) != DcpPopResult::None) {
         if (r == DcpPopResult::ProtocolError) {
-            qWarning() << "DCP protocol error:" << dcpErrorToString(err);
-            logDcpFrame(false, raw, true, err);
+            qWarning() << "DCP protocol error:" << dcpParseErrorToString(err);
+            logDcpFrame(false, raw, err);
             continue;
         }
 
+        // Random bytes don't count as a live adapter
+        lastRxTimer.restart();
         logDcpFrame(false, raw);
         handleDcpFrame(frame);
     }
@@ -314,29 +311,58 @@ void MainWindow::onSerialDataReady()
 
 void MainWindow::handleDcpFrame(const DcpFrame &frame)
 {
-    if (frame.txnId == 0) {
-        if (frame.cmd == DcpCmd::Data && frame.interface == DcpInterface::Uart)
-            appendRx(frame.payload);
-
+    if (frame.type == DcpMessageType::Response) {
+        handleDcpResponse(frame);
         return;
     }
 
-    switch (frame.cmd) {
-    case DcpCmd::Data:
-        if (frame.interface == DcpInterface::Uart)
-            appendRx(frame.payload);
-        break;
+    if (frame.messageId == DcpMessageId::UartRxEvent) {
+        QByteArray data;
+        if (dcpDecodeUartRxEvent(frame.payload, data))
+            appendRx(data);
+        else
+            appendError(QStringLiteral("malformed UART_RX event"));
+    } else if (frame.messageId == DcpMessageId::ErrorEvent) {
+        DcpStatus status;
+        QByteArray rest;
+        if (dcpDecodeStatus(frame.payload, status, rest))
+            appendError(dcpStatusToString(status));
+    }
+}
 
-    case DcpCmd::Err: {
-        DcpError code = frame.payload.isEmpty()
-                            ? DcpError::MalformedFrame
-                            : static_cast<DcpError>(uint8_t(frame.payload.at(0)));
-        appendRx(QByteArrayLiteral("ERR ") + dcpErrorToString(code).toUtf8());
-        break;
+void MainWindow::handleDcpResponse(const DcpFrame &frame)
+{
+    const QString messageName = dcpMessageIdToString(frame.messageId);
+    const int requested = pendingWrites.take(frame.tnxId);
+
+    DcpStatus status;
+    QByteArray payload;
+    if (!dcpDecodeStatus(frame.payload, status, payload)) {
+        appendError(messageName + QStringLiteral(": malformed response"));
+        return;
     }
 
-    default:
-        break;
+    if (status != DcpStatus::Ok) {
+        appendError(messageName + QStringLiteral(": ") + dcpStatusToString(status));
+        // Rejected, so show the settings still in use
+        if (frame.messageId == DcpMessageId::Configure)
+            requestUartCfg();
+        return;
+    }
+
+    if (frame.messageId == DcpMessageId::GetConfig) {
+        DcpUartConfig config;
+        if (dcpDecodeUartConfig(payload, config))
+            applyUartCfg(config);
+        else
+            appendError(messageName + QStringLiteral(": malformed response"));
+    } else if (frame.messageId == DcpMessageId::UartWrite) {
+        uint16_t accepted = 0;
+        if (!dcpDecodeUartWriteResponse(payload, accepted))
+            appendError(messageName + QStringLiteral(": malformed response"));
+        else if (accepted < requested)
+            appendError(QStringLiteral("%1: adapter confirmed %2 of %3 bytes")
+                            .arg(messageName).arg(accepted).arg(requested));
     }
 }
 
@@ -378,6 +404,11 @@ void MainWindow::appendRx(const QByteArray &data)
     appendMessage(data, QLatin1StringView{"RX"}, Qt::darkGreen);
 }
 
+void MainWindow::appendError(const QString &text)
+{
+    appendRx(QByteArrayLiteral("ERR ") + text.toUtf8());
+}
+
 void MainWindow::onSendMessage()
 {
     if (!serial.isOpen()) {
@@ -394,7 +425,12 @@ void MainWindow::onSendMessage()
     else
         data.append("\n");
 
-    sendDcpFrame(DcpCmd::Run, DcpInterface::Uart, nextTxnId(), data);
+    for (int pos = 0; pos < data.size(); pos += kDcpMaxUartWrite) {
+        const QByteArray chunk = data.mid(pos, kDcpMaxUartWrite);
+        const uint32_t id = sendDcpRequest(DcpMessageId::UartWrite, DcpPeripheral::Uart,
+                                           dcpEncodeUartWrite(chunk));
+        pendingWrites.insert(id, int(chunk.size()));
+    }
     appendTx(data);
     ui->smInput->clear();
 }
@@ -405,14 +441,13 @@ void MainWindow::appendTx(const QByteArray &data)
 }
 
 void MainWindow::logDcpFrame(bool isTx, const QByteArray &raw,
-                             bool isError, DcpError errCode)
+                             std::optional<DcpParseError> error)
 {
     DcpLogEntry entry;
     entry.timestamp = QDateTime::currentDateTime();
     entry.isTx = isTx;
     entry.raw = raw;
-    entry.isError = isError;
-    entry.errCode = errCode;
+    entry.error = error;
 
     dcpEntries.append(entry);
     renderDcpEntry(entry);
@@ -438,7 +473,7 @@ void MainWindow::renderDcpEntry(const DcpLogEntry &entry)
     QTextCharFormat timeFmt;  timeFmt.setForeground(Qt::gray);
     QTextCharFormat dirFmt;   dirFmt.setForeground(entry.isTx ? QColor(30, 144, 255)
                                                                : QColor(0, 170, 60));
-    QTextCharFormat cmdFmt;   cmdFmt.setForeground(QColor(170, 0, 170));
+    QTextCharFormat msgFmt;   msgFmt.setForeground(QColor(170, 0, 170));
     QTextCharFormat metaFmt;  metaFmt.setForeground(QColor(160, 130, 0));
     QTextCharFormat labelFmt; labelFmt.setForeground(Qt::gray);
     QTextCharFormat hexFmt;   hexFmt.setForeground(QColor(0, 140, 140));
@@ -448,28 +483,28 @@ void MainWindow::renderDcpEntry(const DcpLogEntry &entry)
 
     const DcpFieldView v = dcpParseRawFields(entry.raw);
 
-    // Summary line: always visible regardless of the hex/parsed toggles.
+    // Always shown, whatever the checkboxes say
     cursor.insertText(entry.timestamp.toString("[hh:mm:ss.zzz] "), timeFmt);
     cursor.insertText(entry.isTx ? QStringLiteral(">> TX ") : QStringLiteral("<< RX "),
                       dirFmt);
 
-    if (entry.isError) {
+    if (entry.error) {
         cursor.insertText(QStringLiteral("PROTOCOL ERROR "), errFmt);
-        cursor.insertText(dcpErrorToString(entry.errCode), errFmt);
-    } else if (v.hasCmd) {
-        cursor.insertText(dcpCmdToString(static_cast<DcpCmd>(v.cmd)), cmdFmt);
+        cursor.insertText(dcpParseErrorToString(*entry.error), errFmt);
     } else {
-        cursor.insertText(QStringLiteral("(incomplete frame)"), errFmt);
+        cursor.insertText(dcpMessageIdToString(static_cast<DcpMessageId>(v.messageId)), msgFmt);
     }
 
-    if (v.hasIface)
-        cursor.insertText(QStringLiteral("  %1")
-                              .arg(dcpInterfaceToString(static_cast<DcpInterface>(v.iface))),
+    if (v.hasStatus)
+        cursor.insertText(QStringLiteral("  %1").arg(dcpStatusToString(v.status)),
+                          v.status == DcpStatus::Ok ? okFmt : errFmt);
+    if (v.hasHeader)
+        cursor.insertText(QStringLiteral("  %1  %2  id=%3  len=%4")
+                              .arg(dcpMessageTypeToString(static_cast<DcpMessageType>(v.type)),
+                                   dcpPeripheralToString(static_cast<DcpPeripheral>(v.peripheral)))
+                              .arg(v.tnxId)
+                              .arg(v.len),
                           metaFmt);
-    if (v.hasTxn)
-        cursor.insertText(QStringLiteral("  txn=%1").arg(v.txn), metaFmt);
-    if (v.hasLen)
-        cursor.insertText(QStringLiteral("  len=%1").arg(v.len), metaFmt);
     cursor.insertText("\n");
 
     if (ui->cbDcpHex->isChecked()) {
@@ -479,7 +514,7 @@ void MainWindow::renderDcpEntry(const DcpLogEntry &entry)
         cursor.insertText("\n");
     }
 
-    if (ui->cbDcpParsed->isChecked()) {
+    if (ui->cbDcpParsed->isChecked() && v.hasHeader) {
         auto field = [&](const QString &label, const QString &value,
                          const QTextCharFormat &fmt) {
             cursor.insertText(QStringLiteral("    ") + label.leftJustified(12), labelFmt);
@@ -487,44 +522,51 @@ void MainWindow::renderDcpEntry(const DcpLogEntry &entry)
             cursor.insertText("\n");
         };
 
-        field(QStringLiteral("sof:"), dcpHexByte(uint8_t(entry.raw.at(0))), valueFmt);
+        QString ver = dcpHex(v.ver, 2);
+        if (v.ver != kDcpVersion)
+            ver += QStringLiteral(" (expected %1)").arg(dcpHex(kDcpVersion, 2));
+        field(QStringLiteral("ver:"), ver, v.ver == kDcpVersion ? valueFmt : errFmt);
 
-        if (v.hasVer) {
-            QString text = dcpHexByte(v.ver);
-            if (v.ver != kDcpVersion)
-                text += QStringLiteral(" (expected %1)").arg(dcpHexByte(kDcpVersion));
-            field(QStringLiteral("ver:"), text, v.ver == kDcpVersion ? valueFmt : errFmt);
-        }
-        if (v.hasCmd)
-            field(QStringLiteral("cmd:"),
-                 QStringLiteral("%1 (%2)").arg(dcpHexByte(v.cmd),
-                                               dcpCmdToString(static_cast<DcpCmd>(v.cmd))),
-                 valueFmt);
-        if (v.hasIface)
-            field(QStringLiteral("iface:"),
-                 QStringLiteral("%1 (%2)").arg(
-                     dcpHexByte(v.iface),
-                     dcpInterfaceToString(static_cast<DcpInterface>(v.iface))),
-                 valueFmt);
-        if (v.hasTxn)
-            field(QStringLiteral("txn id:"), QString::number(v.txn), valueFmt);
-        if (v.hasLen) {
-            QString text = QString::number(v.len);
-            const bool tooLarge = v.len > kDcpMaxPayload;
-            if (tooLarge)
-                text += QStringLiteral(" (exceeds max %1)").arg(kDcpMaxPayload);
-            field(QStringLiteral("length:"), text, tooLarge ? errFmt : valueFmt);
-        }
-        if (v.hasCrc) {
-            QString text = dcpHexByte(v.crc);
-            text += v.crcOk ? QStringLiteral(" (ok)")
-                            : QStringLiteral(" (FAIL, expected %1)").arg(dcpHexByte(v.crcExpected));
-            field(QStringLiteral("crc8:"), text, v.crcOk ? okFmt : errFmt);
-        }
-        if (v.hasPayload)
+        field(QStringLiteral("type:"),
+              QStringLiteral("%1 (%2)").arg(
+                  dcpHex(v.type, 2),
+                  dcpMessageTypeToString(static_cast<DcpMessageType>(v.type))),
+              valueFmt);
+        field(QStringLiteral("peripheral:"),
+              QStringLiteral("%1 (%2)").arg(
+                  dcpHex(v.peripheral, 2),
+                  dcpPeripheralToString(static_cast<DcpPeripheral>(v.peripheral))),
+              valueFmt);
+        field(QStringLiteral("resource:"), QString::number(v.resource), valueFmt);
+        field(QStringLiteral("message id:"),
+              QStringLiteral("%1 (%2)").arg(
+                  dcpHex(v.messageId, 4),
+                  dcpMessageIdToString(static_cast<DcpMessageId>(v.messageId))),
+              valueFmt);
+        field(QStringLiteral("tnx id:"), QString::number(v.tnxId), valueFmt);
+
+        QString len = QString::number(v.len);
+        const bool tooLarge = v.len > kDcpMaxPayload;
+        if (tooLarge)
+            len += QStringLiteral(" (exceeds max %1)").arg(kDcpMaxPayload);
+        field(QStringLiteral("length:"), len, tooLarge ? errFmt : valueFmt);
+
+        if (v.hasStatus)
+            field(QStringLiteral("status:"),
+                  QStringLiteral("%1 (%2)").arg(uint16_t(v.status)).arg(dcpStatusToString(v.status)),
+                  v.status == DcpStatus::Ok ? okFmt : errFmt);
+
+        if (v.hasPayload) {
             field(QStringLiteral("payload:"),
-                 v.payload.isEmpty() ? QStringLiteral("(empty)") : dcpPayloadPreview(v.payload),
-                 valueFmt);
+                  v.payload.isEmpty() ? QStringLiteral("(empty)") : dcpPayloadPreview(v.payload),
+                  valueFmt);
+
+            const bool crcOk = v.crc == v.crcExpected;
+            QString crc = dcpHex(v.crc, 4);
+            crc += crcOk ? QStringLiteral(" (ok)")
+                         : QStringLiteral(" (FAIL, expected %1)").arg(dcpHex(v.crcExpected, 4));
+            field(QStringLiteral("crc16:"), crc, crcOk ? okFmt : errFmt);
+        }
     }
 
     cursor.insertText("\n");
@@ -534,22 +576,26 @@ void MainWindow::renderDcpEntry(const DcpLogEntry &entry)
             ui->dcpLog->verticalScrollBar()->maximum());
 }
 
-uint8_t MainWindow::nextTxnId()
+uint32_t MainWindow::sendDcpRequest(DcpMessageId messageId, DcpPeripheral peripheral,
+                                    const QByteArray &payload)
 {
-    do {
-        txnIdCounter++;
-    } while (txnIdCounter == 0);
-    return txnIdCounter;
-}
+    // 0 is reserved for events
+    if (++tnxIdCounter == 0) ++tnxIdCounter;
 
-void MainWindow::sendDcpFrame(DcpCmd cmd, DcpInterface iface, uint8_t txnId,
-                              const QByteArray &payload)
-{
-    if (!serial.isOpen()) return;
+    if (!serial.isOpen()) return tnxIdCounter;
 
-    const QByteArray raw = dcpEncode(cmd, iface, txnId, payload);
+    DcpFrame frame;
+    frame.type = DcpMessageType::Request;
+    frame.peripheral = peripheral;
+    frame.messageId = messageId;
+    frame.tnxId = tnxIdCounter;
+    frame.payload = payload;
+
+    const QByteArray raw = dcpEncode(frame);
     serial.write(raw);
     logDcpFrame(true, raw);
+
+    return tnxIdCounter;
 }
 
 QSerialPort::Parity MainWindow::parityFromString(QStringView p) const

@@ -5,7 +5,7 @@
 
 #include "dcp/core/message_id.hpp"
 #include "dcp/core/types.hpp"
-#include "dcp/uart/messages.hpp"
+#include "dcp/payloads/uart/messages.hpp"
 
 namespace dcp {
 
@@ -13,8 +13,8 @@ struct MessageHeader {
   MessageType message_type;
   PeripheralType peripheral;
   uint8_t resource_id;
-  MessageId command;
-  uint32_t request_id;
+  MessageId message_id;
+  uint32_t tnx_id;
 };
 
 enum class RequestPayloadType : uint8_t {

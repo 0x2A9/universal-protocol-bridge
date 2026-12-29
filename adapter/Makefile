@@ -56,18 +56,18 @@ INCS := -Icore/inc \
 
 # ---- Sources ----
 SRCS := core/src/main.cpp \
+        core/src/app.cpp \
         core/src/common/queue.cpp \
         core/src/dcp/dcp_sender.cpp \
         core/src/dcp/dcp_handler.cpp \
-        core/src/controllers/led_controller.cpp \
         core/src/controllers/peripherals_controller.cpp \
         modules/dcp/core/frame_parser.cpp \
         modules/dcp/core/frame_encoder.cpp \
-        modules/dcp/system/codec.cpp \
-        modules/dcp/uart/codec.cpp \
-        modules/dcp/internal/byte_reader.cpp \
-        modules/dcp/internal/byte_writer.cpp \
-        modules/dcp/internal/crc16.cpp
+        modules/dcp/payloads/system/codec.cpp \
+        modules/dcp/payloads/uart/codec.cpp \
+        modules/dcp/utils/byte_reader.cpp \
+        modules/dcp/utils/byte_writer.cpp \
+        modules/dcp/utils/crc16.cpp
 
 # ---- Configure params based on choosen device ----
 ifeq ($(DEVICE),stm32f303vct6)
@@ -87,7 +87,10 @@ ifeq ($(DEVICE),stm32f303vct6)
           -I$(DEVICE_DIR)/middlewares/ST/STM32_USB_Device_Library/Core/Inc
 
   SRCS +=   $(DEVICE_DIR)/core/Src/board.c \
-            $(DEVICE_DIR)/core/Src/device_stm32f3xx.cpp \
+            $(DEVICE_DIR)/core/Src/platform/led.cpp \
+            $(DEVICE_DIR)/core/Src/platform/system.cpp \
+            $(DEVICE_DIR)/core/Src/platform/uart.cpp \
+            $(DEVICE_DIR)/core/Src/platform/usb.cpp \
             $(DEVICE_DIR)/core/Src/hal_callbacks.cpp \
             $(DEVICE_DIR)/core/Src/stm32f3xx_hal_msp.c \
             $(DEVICE_DIR)/core/Src/stm32f3xx_it.c \

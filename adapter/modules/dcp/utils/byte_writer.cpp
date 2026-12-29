@@ -1,6 +1,6 @@
-#include "dcp/internal/byte_writer.hpp"
+#include "dcp/utils/byte_writer.hpp"
 
-namespace dcp::internal {
+namespace dcp::utils {
 
 bool ByteWriter::WriteU8(uint8_t value) {
   if (pos_ + 1 > capacity_) return false;
@@ -34,4 +34,4 @@ bool ByteWriter::WriteBytes(const uint8_t *data, uint16_t len) {
   return true;
 }
 
-} // namespace dcp::internal
+} // namespace dcp::utils

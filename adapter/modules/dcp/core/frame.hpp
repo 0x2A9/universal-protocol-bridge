@@ -14,8 +14,8 @@ struct FrameHeader {
   MessageType message_type;
   PeripheralType peripheral;
   uint8_t resource_id;
-  MessageId command;
-  uint32_t request_id;
+  MessageId message_id;
+  uint32_t tnx_id;
   uint16_t payload_length;
 };
 

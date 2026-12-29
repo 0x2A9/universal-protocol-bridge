@@ -1,6 +1,6 @@
-#include "dcp/internal/crc16.hpp"
+#include "dcp/utils/crc16.hpp"
 
-namespace dcp::internal {
+namespace dcp::utils {
 
 uint16_t Crc16Ccitt(const uint8_t *data, uint16_t len, uint16_t seed) {
   uint16_t crc = seed;
@@ -15,4 +15,4 @@ uint16_t Crc16Ccitt(const uint8_t *data, uint16_t len, uint16_t seed) {
   return crc;
 }
 
-} // namespace dcp::internal
+} // namespace dcp::utils

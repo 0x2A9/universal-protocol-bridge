@@ -1,23 +1,26 @@
-#include "device.hpp"
-#include "controllers/led_controller.hpp"
+#include "app.hpp"
 #include "controllers/peripherals_controller.hpp"
 #include "dcp/dcp_sender.hpp"
 #include "dcp/dcp_handler.hpp"
+#include "platform/led.hpp"
+#include "platform/system.hpp"
+#include "platform/uart.hpp"
+#include "platform/usb.hpp"
 
-LedController leds;
+Led led;
 Usb usb;
 Uart uart;
 PeripheralsController peripherals(uart);
 DcpSender dcp_sender(usb);
 DcpHandler dcp_handler(usb, peripherals, dcp_sender);
-Device dev(leds, dcp_handler, peripherals);
+App app(led, dcp_handler, peripherals);
 
 int main(void) {
-  dev.Init();
+  app.Init();
 
   while (true) {
-    dev.Run();
-    dev.DelayMs(100);
+    app.Run();
+    System::DelayMs(100);
   }
 
   return 0;
