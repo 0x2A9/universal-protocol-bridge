@@ -1,9 +1,9 @@
-#ifndef ADAPTER_MODULES_DCP_INTERNAL_BYTE_WRITER_HPP
-#define ADAPTER_MODULES_DCP_INTERNAL_BYTE_WRITER_HPP
+#ifndef ADAPTER_MODULES_DCP_UTILS_BYTE_WRITER_HPP
+#define ADAPTER_MODULES_DCP_UTILS_BYTE_WRITER_HPP
 
 #include <stdint.h>
 
-namespace dcp::internal {
+namespace dcp::utils {
 
 class ByteWriter {
  public:
@@ -22,6 +22,6 @@ class ByteWriter {
   uint16_t pos_;
 };
 
-} // namespace dcp::internal
+} // namespace dcp::utils
 
-#endif // ADAPTER_MODULES_DCP_INTERNAL_BYTE_WRITER_HPP
+#endif // ADAPTER_MODULES_DCP_UTILS_BYTE_WRITER_HPP

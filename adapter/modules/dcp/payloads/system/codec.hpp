@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #include "dcp/core/result.hpp"
-#include "dcp/system/messages.hpp"
+#include "dcp/payloads/system/messages.hpp"
 
 namespace dcp::system {
 

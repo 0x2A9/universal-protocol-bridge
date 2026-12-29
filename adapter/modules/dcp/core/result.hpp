@@ -34,7 +34,7 @@ enum class ParseResult : uint8_t {
 
 enum class Status : uint16_t {
   kOk = 0,
-  kInvalidCommand,
+  kUnknownMessage,
   kInvalidParameter,
   kInvalidState,
   kNotSupported,

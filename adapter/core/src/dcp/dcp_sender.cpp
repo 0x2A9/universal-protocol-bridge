@@ -1,11 +1,11 @@
 #include "dcp/dcp_sender.hpp"
 
-#include "device.hpp"
+#include "platform/usb.hpp"
 
 #include "dcp/core/frame_encoder.hpp"
-#include "dcp/internal/byte_writer.hpp"
-#include "dcp/system/codec.hpp"
-#include "dcp/uart/codec.hpp"
+#include "dcp/utils/byte_writer.hpp"
+#include "dcp/payloads/system/codec.hpp"
+#include "dcp/payloads/uart/codec.hpp"
 
 bool DcpSender::SendFrame(const dcp::FrameHeader &header, const uint8_t *payload,
                            uint16_t payload_length) {
@@ -18,7 +18,7 @@ bool DcpSender::SendFrame(const dcp::FrameHeader &header, const uint8_t *payload
 
 bool DcpSender::EncodeResponsePayload(const dcp::Response &response, uint8_t *dst,
                                        uint16_t capacity, uint16_t &out_len) {
-  dcp::internal::ByteWriter writer(dst, capacity);
+  dcp::utils::ByteWriter writer(dst, capacity);
   if (!writer.WriteU16(static_cast<uint16_t>(response.status))) return false;
 
   const uint16_t remaining_capacity = static_cast<uint16_t>(capacity - writer.Size());
@@ -57,8 +57,8 @@ bool DcpSender::SendResponse(const dcp::Response &response) {
   header.message_type = dcp::MessageType::kResponse;
   header.peripheral = response.header.peripheral;
   header.resource_id = response.header.resource_id;
-  header.command = response.header.command;
-  header.request_id = response.header.request_id;
+  header.message_id = response.header.message_id;
+  header.tnx_id = response.header.tnx_id;
 
   return SendFrame(header, payload, payload_len);
 }
@@ -73,7 +73,7 @@ bool DcpSender::SendUartRxEvent(uint8_t resource_id, const dcp::uart::RxEvent &e
   header.message_type = dcp::MessageType::kEvent;
   header.peripheral = dcp::PeripheralType::kUart;
   header.resource_id = resource_id;
-  header.command = dcp::MessageId::kUartRxEvent;
+  header.message_id = dcp::MessageId::kUartRxEvent;
 
   return SendFrame(header, payload, result.size);
 }
@@ -84,7 +84,7 @@ bool DcpSender::SendHeartbeatEvent(void) {
   header.message_type = dcp::MessageType::kEvent;
   header.peripheral = dcp::PeripheralType::kSystem;
   header.resource_id = 0;
-  header.command = dcp::MessageId::kHeartbeatEvent;
+  header.message_id = dcp::MessageId::kHeartbeatEvent;
 
   return SendFrame(header, nullptr, 0);
 }
@@ -99,7 +99,7 @@ bool DcpSender::SendErrorEvent(dcp::Status status) {
   header.message_type = dcp::MessageType::kEvent;
   header.peripheral = dcp::PeripheralType::kSystem;
   header.resource_id = 0;
-  header.command = dcp::MessageId::kErrorEvent;
+  header.message_id = dcp::MessageId::kErrorEvent;
 
   return SendFrame(header, payload, result.size);
 }
