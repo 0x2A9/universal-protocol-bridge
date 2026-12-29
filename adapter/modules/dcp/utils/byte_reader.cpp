@@ -1,6 +1,6 @@
-#include "dcp/internal/byte_reader.hpp"
+#include "dcp/utils/byte_reader.hpp"
 
-namespace dcp::internal {
+namespace dcp::utils {
 
 bool ByteReader::ReadU8(uint8_t &value) {
   if (Remaining() < 1) return false;
@@ -34,4 +34,4 @@ bool ByteReader::ReadBytes(uint8_t *dst, uint16_t length) {
   return true;
 }
 
-} // namespace dcp::internal
+} // namespace dcp::utils

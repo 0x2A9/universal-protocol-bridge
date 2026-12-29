@@ -6,7 +6,7 @@
 #include "dcp/core/constants.hpp"
 #include "dcp/core/frame.hpp"
 #include "dcp/response.hpp"
-#include "dcp/uart/messages.hpp"
+#include "dcp/payloads/uart/messages.hpp"
 
 #ifdef __cplusplus
 extern "C" {

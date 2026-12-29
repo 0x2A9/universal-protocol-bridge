@@ -6,7 +6,7 @@
 
 #include "dcp/dcp_sender.hpp"
 #include "dcp/response.hpp"
-#include "dcp/uart/codec.hpp"
+#include "dcp/payloads/uart/codec.hpp"
 
 static constexpr uint8_t kFwVersionMajor = 1;
 static constexpr uint8_t kFwVersionMinor = 0;

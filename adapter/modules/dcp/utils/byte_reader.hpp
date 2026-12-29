@@ -1,9 +1,9 @@
-#ifndef ADAPTER_MODULES_DCP_INTERNAL_BYTE_READER_HPP
-#define ADAPTER_MODULES_DCP_INTERNAL_BYTE_READER_HPP
+#ifndef ADAPTER_MODULES_DCP_UTILS_BYTE_READER_HPP
+#define ADAPTER_MODULES_DCP_UTILS_BYTE_READER_HPP
 
 #include <stdint.h>
 
-namespace dcp::internal {
+namespace dcp::utils {
 
 class ByteReader {
  public:
@@ -22,6 +22,6 @@ class ByteReader {
   uint16_t pos_;
 };
 
-} // namespace dcp::internal
+} // namespace dcp::utils
 
-#endif // ADAPTER_MODULES_DCP_INTERNAL_BYTE_READER_HPP
+#endif // ADAPTER_MODULES_DCP_UTILS_BYTE_READER_HPP

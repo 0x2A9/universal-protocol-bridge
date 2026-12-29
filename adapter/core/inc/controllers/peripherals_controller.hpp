@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#include "dcp/uart/messages.hpp"
+#include "dcp/payloads/uart/messages.hpp"
 #include "platform/uart.hpp"
 
 #ifdef __cplusplus

@@ -1,7 +1,7 @@
 #include "dcp/core/frame_encoder.hpp"
 
-#include "dcp/internal/byte_writer.hpp"
-#include "dcp/internal/crc16.hpp"
+#include "dcp/utils/byte_writer.hpp"
+#include "dcp/utils/crc16.hpp"
 
 namespace dcp {
 
@@ -10,7 +10,7 @@ EncodeResult FrameEncoder::Encode(const FrameHeader &header, const uint8_t *payl
   const uint16_t frame_size = kHeaderSize + payload_length + 2;
   if (frame_size > capacity) return EncodeResult{EncodeStatus::kBufferTooSmall, 0};
 
-  internal::ByteWriter writer(dst, capacity);
+  utils::ByteWriter writer(dst, capacity);
   writer.WriteU8(kSyncByte1);
   writer.WriteU8(kSyncByte2);
 
@@ -26,7 +26,7 @@ EncodeResult FrameEncoder::Encode(const FrameHeader &header, const uint8_t *payl
   const uint16_t payload_start = writer.Size();
   if (payload_length > 0) writer.WriteBytes(payload, payload_length);
 
-  const uint16_t crc = internal::Crc16Ccitt(
+  const uint16_t crc = utils::Crc16Ccitt(
       dst + header_start, static_cast<uint16_t>(payload_start - header_start + payload_length));
   writer.WriteU16(crc);
 

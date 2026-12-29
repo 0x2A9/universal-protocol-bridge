@@ -3,9 +3,9 @@
 #include "platform/usb.hpp"
 
 #include "dcp/core/frame_encoder.hpp"
-#include "dcp/internal/byte_writer.hpp"
-#include "dcp/system/codec.hpp"
-#include "dcp/uart/codec.hpp"
+#include "dcp/utils/byte_writer.hpp"
+#include "dcp/payloads/system/codec.hpp"
+#include "dcp/payloads/uart/codec.hpp"
 
 bool DcpSender::SendFrame(const dcp::FrameHeader &header, const uint8_t *payload,
                            uint16_t payload_length) {
@@ -18,7 +18,7 @@ bool DcpSender::SendFrame(const dcp::FrameHeader &header, const uint8_t *payload
 
 bool DcpSender::EncodeResponsePayload(const dcp::Response &response, uint8_t *dst,
                                        uint16_t capacity, uint16_t &out_len) {
-  dcp::internal::ByteWriter writer(dst, capacity);
+  dcp::utils::ByteWriter writer(dst, capacity);
   if (!writer.WriteU16(static_cast<uint16_t>(response.status))) return false;
 
   const uint16_t remaining_capacity = static_cast<uint16_t>(capacity - writer.Size());

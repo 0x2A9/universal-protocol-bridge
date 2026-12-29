@@ -5,7 +5,7 @@
 
 #include "dcp/core/message_id.hpp"
 #include "dcp/core/types.hpp"
-#include "dcp/uart/messages.hpp"
+#include "dcp/payloads/uart/messages.hpp"
 
 namespace dcp {
 

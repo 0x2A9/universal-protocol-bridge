@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #include "dcp/core/frame_parser.hpp"
-#include "dcp/uart/messages.hpp"
+#include "dcp/payloads/uart/messages.hpp"
 
 #ifdef __cplusplus
 extern "C" {

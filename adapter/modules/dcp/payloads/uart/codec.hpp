@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #include "dcp/core/result.hpp"
-#include "dcp/uart/messages.hpp"
+#include "dcp/payloads/uart/messages.hpp"
 
 namespace dcp::uart {
 
