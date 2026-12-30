@@ -46,7 +46,7 @@ void Usb::ProcessTx(void) {
 
   uint8_t st = CDC_Transmit_FS(tmp, n);
   if (st == USBD_OK) {
-    tx_buf_.Drop(n); // Commit only on success
+    tx_buf_.Drop(n); // on failure keep it and retry later
   }
 }
 

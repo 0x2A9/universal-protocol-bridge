@@ -5,10 +5,8 @@
 
 namespace dcp::utils {
 
-/* CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflect, no xorout.
- * `seed` lets a caller chain the CRC across non-contiguous buffers (e.g.
- * header bytes then payload bytes) by passing the previous call's result
- * back in as the next call's seed. */
+/* CRC-16/CCITT-FALSE. To continue over another buffer, pass the previous
+ * result as `seed`. */
 uint16_t Crc16Ccitt(const uint8_t *data, uint16_t len, uint16_t seed = 0xFFFF);
 
 } // namespace dcp::utils

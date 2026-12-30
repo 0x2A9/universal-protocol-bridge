@@ -24,26 +24,21 @@ bool DcpHandler::IsReady(void) const {
   return usb_.IsReady();
 }
 
-void DcpHandler::ReadUsbRx(void) {
+void DcpHandler::ProcessUsbRx(void) {
   uint8_t chunk[64];
-  uint16_t n = usb_.DequeueRx(chunk, sizeof(chunk));
-  if (n > 0) parser_.Parse(chunk, n);
-}
+  const uint16_t n = usb_.DequeueRx(chunk, sizeof(chunk));
 
-void DcpHandler::ProcessFrames(void) {
-  while (true) {
-    dcp::ParseResult r = parser_.Parse(nullptr, 0);
-
+  /* One chunk may hold several frames, or only a part of one */
+  dcp::ParseResult r = parser_.Parse(chunk, n);
+  while (r != dcp::ParseResult::kNoFrame) {
     if (r == dcp::ParseResult::kOk) {
       dcp::Frame frame;
       if (parser_.PopFrame(frame)) Handle(frame);
-      continue;
+    } else {
+      sender_.SendErrorEvent(dcp::Status::kProtocolError);
     }
 
-    if (r == dcp::ParseResult::kNoFrame) break;
-
-    /* Any other ParseResult is a protocol-level failure. */
-    sender_.SendErrorEvent(dcp::Status::kProtocolError);
+    r = parser_.Parse(nullptr, 0);
   }
 }
 
@@ -53,7 +48,7 @@ bool DcpHandler::ProcessUartRx(void) {
   if (n == 0) return false;
 
   dcp::uart::RxEvent event{};
-  event.timestamp_us = System::NowMs() * 1000; /* relay time, not per-byte receive time */
+  event.timestamp_us = System::NowMs() * 1000; /* when it's forwarded, not when it arrived */
   event.data_length = n;
   for (uint16_t i = 0; i < n; i++) event.data[i] = buf[i];
 
@@ -64,8 +59,7 @@ bool DcpHandler::ProcessUartRx(void) {
 DcpHandler::ProcessResult DcpHandler::Process(void) {
   ProcessResult result{};
 
-  ReadUsbRx();
-  ProcessFrames();
+  ProcessUsbRx();
 
   if (ProcessUartRx()) result.uart_rx_processed = true;
 
@@ -95,8 +89,18 @@ void DcpHandler::SendResponse(const dcp::FrameHeader &request_header, dcp::Statu
 }
 
 void DcpHandler::Handle(const dcp::Frame &frame) {
+  /* Only one instance of each peripheral so far */
+  if (frame.header.resource_id != 0) {
+    SendResponse(frame.header, dcp::Status::kInvalidParameter);
+    return;
+  }
+
   switch (frame.header.command) {
     case dcp::MessageId::kGetCapabilities:
+      if (frame.header.peripheral != dcp::PeripheralType::kSystem) {
+        SendResponse(frame.header, dcp::Status::kNotSupported);
+        break;
+      }
       HandleGetCapabilities(frame.header);
       break;
 
@@ -109,6 +113,11 @@ void DcpHandler::Handle(const dcp::Frame &frame) {
       break;
 
     case dcp::MessageId::kWriteUart: {
+      if (frame.header.peripheral != dcp::PeripheralType::kUart) {
+        SendResponse(frame.header, dcp::Status::kNotSupported);
+        break;
+      }
+
       dcp::uart::WriteRequest request;
       if (dcp::uart::Codec::DecodeWriteRequest(frame.payload, frame.header.payload_length, request) !=
           dcp::DecodeResult::kOk) {
@@ -196,6 +205,12 @@ void DcpHandler::HandleUartGetConfig(const dcp::FrameHeader &header) {
 
 void DcpHandler::HandleUartWrite(const dcp::FrameHeader &header,
                                   const dcp::uart::WriteRequest &request) {
+  /* Delayed writes are not supported yet */
+  if (request.execute_after_us != 0) {
+    SendResponse(header, dcp::Status::kNotSupported);
+    return;
+  }
+
   const uint16_t accepted = controller_.WriteUart(request.data, request.data_length);
 
   dcp::Response response{};

@@ -1,7 +1,7 @@
 #ifndef ADAPTER_CORE_INC_PLATFORM_LED_HPP
 #define ADAPTER_CORE_INC_PLATFORM_LED_HPP
 
-/* Platform interface: implemented by each device under devices/ */
+/* Each device has its own implementation, see devices/ */
 class Led {
  public:
   void ToggleInfo(void);

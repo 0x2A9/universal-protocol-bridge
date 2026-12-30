@@ -6,12 +6,9 @@ carried over USB CDC.
 
 > **Status**: this document describes the protocol implemented by
 > `adapter/modules/dcp/` (framing + codecs) and `adapter/core/inc/dcp/` +
-> `adapter/core/src/dcp/` (`DcpClient`/`DcpHandler`) on branch `upb-9`. The
-> desktop client
-> (`desktop/dcp.h`, `desktop/dcp.cpp`) has not been updated to this wire
-> format yet and still speaks the older 0x7E/CRC8 protocol — adapter and
-> desktop are not currently interoperable. I²C is reserved in the command
-> and peripheral numbering below but not implemented.
+> `adapter/core/src/dcp/` (`DcpHandler`/`DcpSender`) on the device side, and
+> by `desktop/dcp.h` + `desktop/dcp.cpp` on the host side. I²C is reserved in
+> the command and peripheral numbering below but not implemented.
 
 ## Wire format
 
@@ -97,6 +94,11 @@ protocol error.
 
 ## Rules
 
+- A request with a `resource_id` other than `0` is rejected with
+  `InvalidParameter`; a command sent to a peripheral that doesn't support
+  it is rejected with `NotSupported`.
+- Delayed writes are not implemented yet: a `UartWrite` with a non-zero
+  `execute_after_us` is rejected with `NotSupported` and nothing is sent.
 - All multi-byte fields are little-endian.
 - A peripheral-address field (relevant to the future I²C work) is always
   represented **unshifted** on the wire (the canonical 7-bit address,

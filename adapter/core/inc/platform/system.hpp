@@ -3,11 +3,10 @@
 
 #include <stdint.h>
 
-/* Platform interface: implemented by each device under devices/ */
+/* Each device has its own implementation, see devices/ */
 class System {
  public:
-  // Must run before any other platform init. 
-  // Includes: clocks, GPIO and tick timer
+  /* Clocks, GPIO and tick timer. Call it before any other Init() */
   static void Init(void);
   static void DelayMs(const uint32_t ms);
   static uint32_t NowMs(void);

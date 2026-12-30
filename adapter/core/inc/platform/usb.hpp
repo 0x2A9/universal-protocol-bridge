@@ -5,7 +5,7 @@
 
 #include "queue.hpp"
 
-/* Platform interface: implemented by each device under devices/ */
+/* Each device has its own implementation, see devices/ */
 class Usb {
  public:
   explicit Usb(void);

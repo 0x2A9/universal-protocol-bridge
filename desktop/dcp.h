@@ -5,50 +5,99 @@
 #include <QString>
 #include <cstdint>
 
-enum class DcpCmd : uint8_t {
-    Run       = 0x01,
-    Data      = 0x02,
-    Ack       = 0x03,
-    Err       = 0x04,
-    GetCfg    = 0x05,
-    SetCfg    = 0x06,
-    Cfg       = 0x07,
-    Heartbeat = 0x08,
-    Reset     = 0x09,
+/* Host side of the protocol, see docs/dcp.md.
+ * Keep the values in sync with adapter/modules/dcp. */
+
+enum class DcpMessageType : uint8_t {
+    Request  = 0x01,
+    Response = 0x02,
+    Event    = 0x03,
 };
 
-enum class DcpInterface : uint8_t {
-    Uart   = 0x00,
-    I2c    = 0x01,
-    Spi    = 0x02,
-    System = 0xFF,
+enum class DcpPeripheral : uint8_t {
+    System = 0x00,
+    Uart   = 0x01,
+    I2c    = 0x02,
 };
 
-enum class DcpError : uint8_t {
-    CrcFail              = 0x01,
-    VersionMismatch      = 0x02,
-    UnsupportedInterface = 0x03,
-    PayloadTooLarge      = 0x04,
-    MalformedFrame       = 0x05,
-    I2cNack              = 0x06,
-    I2cTimeout           = 0x07,
+enum class DcpCommand : uint16_t {
+    GetCapabilities = 0x0003,
+    Configure       = 0x0100,
+    GetConfig       = 0x0101,
+    Reset           = 0x0104,
+    UartWrite       = 0x0200,
+    UartRxEvent     = 0x8000,
+    HeartbeatEvent  = 0x8001,
+    ErrorEvent      = 0x8F00,
 };
 
-QString dcpErrorToString(DcpError err);
-QString dcpCmdToString(DcpCmd cmd);
-QString dcpInterfaceToString(DcpInterface iface);
+enum class DcpStatus : uint16_t {
+    Ok               = 0,
+    InvalidCommand   = 1,
+    InvalidParameter = 2,
+    InvalidState     = 3,
+    NotSupported     = 4,
+    Busy             = 5,
+    Timeout          = 6,
+    BufferFull       = 7,
+    Nack             = 8,
+    HardwareError    = 9,
+    ProtocolError    = 10,
+};
 
-constexpr uint8_t kDcpSof = 0x7E;
+enum class DcpParseError {
+    CrcFail,
+    VersionMismatch,
+    UnexpectedMessageType,
+    PayloadTooLarge,
+};
+
+QString dcpMessageTypeToString(DcpMessageType type);
+QString dcpPeripheralToString(DcpPeripheral peripheral);
+QString dcpCommandToString(DcpCommand command);
+QString dcpStatusToString(DcpStatus status);
+QString dcpParseErrorToString(DcpParseError err);
+
+constexpr uint8_t kDcpSync1 = 0xA5;
+constexpr uint8_t kDcpSync2 = 0x5A;
 constexpr uint8_t kDcpVersion = 0x01;
+constexpr int kDcpHeaderSize = 14; /* with sync bytes */
+constexpr int kDcpCrcSize = 2;
 constexpr int kDcpMaxPayload = 256;
+/* 6 bytes go to execute_after_us and data_length */
+constexpr int kDcpMaxUartWrite = kDcpMaxPayload - 6;
 
 struct DcpFrame {
-    uint8_t ver = kDcpVersion;
-    DcpCmd cmd = DcpCmd::Err;
-    DcpInterface interface = DcpInterface::System;
-    uint8_t txnId = 0;
+    DcpMessageType type = DcpMessageType::Request;
+    DcpPeripheral peripheral = DcpPeripheral::System;
+    uint8_t resourceId = 0;
+    DcpCommand command = DcpCommand::GetCapabilities;
+    uint32_t requestId = 0;
     QByteArray payload;
 };
+
+struct DcpUartConfig {
+    uint32_t baudRate = 0;
+    uint8_t dataBits = 0;
+    uint8_t parity = 0;   /* 0=None, 1=Even, 2=Odd */
+    uint8_t stopBits = 0; /* 0=One, 1=Two */
+};
+
+/* CRC-16/CCITT-FALSE */
+uint16_t dcpCrc16(const QByteArray &data);
+
+/* Payload: up to kDcpMaxPayload bytes */
+QByteArray dcpEncode(const DcpFrame &frame);
+
+QByteArray dcpEncodeUartConfig(const DcpUartConfig &config);
+/* Data: up to kDcpMaxUartWrite bytes */
+QByteArray dcpEncodeUartWrite(const QByteArray &data);
+
+/* Return false if the payload is malformed */
+bool dcpDecodeUartConfig(const QByteArray &payload, DcpUartConfig &config);
+bool dcpDecodeStatus(const QByteArray &payload, DcpStatus &status, QByteArray &rest);
+bool dcpDecodeUartWriteResponse(const QByteArray &payload, uint16_t &bytesAccepted);
+bool dcpDecodeUartRxEvent(const QByteArray &payload, QByteArray &data);
 
 enum class DcpPopResult {
     None,          /* no complete frame available yet */
@@ -56,45 +105,20 @@ enum class DcpPopResult {
     ProtocolError, /* a malformed frame was rejected, see `errOut` */
 };
 
-uint8_t dcpCrc8(const uint8_t *data, int len);
-
-QByteArray dcpEncode(DcpCmd cmd, DcpInterface iface, uint8_t txnId,
-                      const QByteArray &payload = QByteArray());
-
+/* Parses what the adapter sends: responses and events */
 class DcpParser {
 public:
     void feed(const QByteArray &data);
-
-    DcpPopResult popFrame(DcpFrame &out, DcpError &errOut, QByteArray &rawOut);
-
-private:
-    enum class State {
-        WaitSof,
-        Ver,
-        Cmd,
-        Interface,
-        TxnId,
-        LenHi,
-        LenLo,
-        Payload,
-        Crc,
-    };
-
-    DcpPopResult step(uint8_t b, DcpFrame &out, DcpError &errOut);
     void reset();
 
-    QByteArray rx_;
-    int rxPos_ = 0;
-    QByteArray rawFrame_;
+    DcpPopResult popFrame(DcpFrame &out, DcpParseError &errOut, QByteArray &rawOut);
 
-    State state_ = State::WaitSof;
-    uint8_t crc_ = 0;
-    uint8_t ver_ = 0;
-    uint8_t cmd_ = 0;
-    uint8_t iface_ = 0;
-    uint8_t txnId_ = 0;
-    uint16_t len_ = 0;
-    QByteArray payloadBuf_;
+private:
+    DcpPopResult step(uint8_t b, DcpFrame &out, DcpParseError &errOut);
+
+    QByteArray rx_;
+    QByteArray rawFrame_; /* current frame, with sync bytes */
+    int payloadSize_ = 0;
 };
 
 #endif // DCP_H

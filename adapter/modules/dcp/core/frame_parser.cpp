@@ -110,9 +110,11 @@ ParseResult FrameParser::ParseByte(uint8_t b) {
 ParseResult FrameParser::Parse(const uint8_t *data, uint16_t length) {
   if (length > 0) rx_.Push(data, length);
 
+  if (frame_ready_) return ParseResult::kOk; /* not taken yet */
+
   ParseResult result = ParseResult::kNoFrame;
   uint8_t b;
-  while (!frame_ready_ && rx_.Pop(&b, 1) == 1) {
+  while (rx_.Pop(&b, 1) == 1) {
     result = ParseByte(b);
     if (result != ParseResult::kNoFrame) return result;
   }

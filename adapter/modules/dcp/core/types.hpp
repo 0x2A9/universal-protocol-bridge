@@ -14,7 +14,7 @@ enum class MessageType : uint8_t {
 enum class PeripheralType : uint8_t {
   kSystem = 0x00,
   kUart = 0x01,
-  kI2c = 0x02, /* tag only, no codec/messages yet */
+  kI2c = 0x02, /* reserved */
 };
 
 } // namespace dcp

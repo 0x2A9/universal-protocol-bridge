@@ -5,9 +5,7 @@ class Led;
 class DcpHandler;
 class PeripheralsController;
 
-/** High-level application logic. Hardware is reached only through the
-  * interfaces in core/inc/platform/ 
-  */
+/* Application logic, the same for every device */
 class App {
  public:
   explicit App(Led &led, DcpHandler &dcp, PeripheralsController &peripherals)

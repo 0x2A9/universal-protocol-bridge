@@ -14,9 +14,7 @@ extern "C" {
 
 class Usb;
 
-/* Outbound DCP path: owns the TX half of Usb, turns a dcp::Response or a
- * typed event payload into bytes on the wire. No dependency on DcpHandler --
- * it doesn't know a request ever existed. */
+/* Packs responses and events into frames and queues them for USB */
 class DcpSender {
  public:
   explicit DcpSender(Usb &usb) : usb_(usb) {}

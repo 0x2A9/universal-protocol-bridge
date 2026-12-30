@@ -14,8 +14,7 @@ class Usb;
 class PeripheralsController;
 class DcpSender;
 
-/* Inbound DCP path: owns the RX half of Usb plus the FrameParser, decodes
- * requests and dispatches them, replying through DcpSender. */
+/* Reads requests from USB, runs them and replies through DcpSender */
 class DcpHandler {
  public:
   struct ProcessResult {
@@ -39,15 +38,10 @@ class DcpHandler {
   void HandleUartWrite(const dcp::FrameHeader &header, const dcp::uart::WriteRequest &request);
   void HandleReset(const dcp::FrameHeader &header);
 
-  void ReadUsbRx(void);
-  void ProcessFrames(void);
+  void ProcessUsbRx(void);
   bool ProcessUartRx(void);
 
-  /* Status-only response (no domain payload) -- used by every router/leaf
-   * that just needs to ack/reject a request. A response carrying an actual
-   * domain payload (e.g. HandleUartConfigure) builds a dcp::Response
-   * directly and calls sender_.SendResponse() instead of going through
-   * this helper. */
+  /* For responses that carry only a status */
   void SendResponse(const dcp::FrameHeader &request_header, dcp::Status status);
 
   Usb &usb_;

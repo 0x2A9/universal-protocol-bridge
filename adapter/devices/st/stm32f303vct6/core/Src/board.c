@@ -1,7 +1,3 @@
-/**
- * The main entrypoint source file of the current device
- */
-
 #include "board.h"
 
 UART_HandleTypeDef huart2;

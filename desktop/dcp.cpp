@@ -1,227 +1,276 @@
 #include "dcp.h"
 
-static uint8_t dcpCrc8Update(uint8_t crc, uint8_t byte) {
-    crc ^= byte;
-    for (int i = 0; i < 8; i++) {
-        crc = (crc & 0x80) ? uint8_t((crc << 1) ^ 0x07) : uint8_t(crc << 1);
-    }
-    
-    return crc;
+#include <QtEndian>
+
+namespace {
+
+template <typename T>
+void appendLe(QByteArray &dst, T value)
+{
+    char buf[sizeof(T)];
+    qToLittleEndian(value, buf);
+    dst.append(buf, sizeof(T));
 }
 
-uint8_t dcpCrc8(const uint8_t *data, int len) {
-    uint8_t crc = 0x00;
-    for (int i = 0; i < len; i++) crc = dcpCrc8Update(crc, data[i]);
-
-    return crc;
+template <typename T>
+T readLe(const QByteArray &src, int offset)
+{
+    return qFromLittleEndian<T>(src.constData() + offset);
 }
 
-QString dcpCmdToString(DcpCmd cmd) {
-    switch (cmd) {
-    case DcpCmd::Run:       return QStringLiteral("RUN");
-    case DcpCmd::Data:      return QStringLiteral("DATA");
-    case DcpCmd::Ack:       return QStringLiteral("ACK");
-    case DcpCmd::Err:       return QStringLiteral("ERR");
-    case DcpCmd::GetCfg:    return QStringLiteral("GET_CFG");
-    case DcpCmd::SetCfg:    return QStringLiteral("SET_CFG");
-    case DcpCmd::Cfg:       return QStringLiteral("CFG");
-    case DcpCmd::Heartbeat: return QStringLiteral("HEARTBEAT");
-    case DcpCmd::Reset:     return QStringLiteral("RESET");
-    }
+} // namespace
 
-    return QStringLiteral("UNKNOWN_CMD");
-}
-
-QString dcpInterfaceToString(DcpInterface iface) {
-    switch (iface) {
-    case DcpInterface::Uart:   return QStringLiteral("UART");
-    case DcpInterface::I2c:    return QStringLiteral("I2C");
-    case DcpInterface::Spi:    return QStringLiteral("SPI");
-    case DcpInterface::System: return QStringLiteral("SYSTEM");
+QString dcpMessageTypeToString(DcpMessageType type)
+{
+    switch (type) {
+    case DcpMessageType::Request:  return QStringLiteral("REQUEST");
+    case DcpMessageType::Response: return QStringLiteral("RESPONSE");
+    case DcpMessageType::Event:    return QStringLiteral("EVENT");
     }
 
-    return QStringLiteral("UNKNOWN_INTERFACE");
+    return QStringLiteral("UNKNOWN_TYPE");
 }
 
-QString dcpErrorToString(DcpError err) {
+QString dcpPeripheralToString(DcpPeripheral peripheral)
+{
+    switch (peripheral) {
+    case DcpPeripheral::System: return QStringLiteral("SYSTEM");
+    case DcpPeripheral::Uart:   return QStringLiteral("UART");
+    case DcpPeripheral::I2c:    return QStringLiteral("I2C");
+    }
+
+    return QStringLiteral("UNKNOWN_PERIPHERAL");
+}
+
+QString dcpCommandToString(DcpCommand command)
+{
+    switch (command) {
+    case DcpCommand::GetCapabilities: return QStringLiteral("GET_CAPABILITIES");
+    case DcpCommand::Configure:       return QStringLiteral("CONFIGURE");
+    case DcpCommand::GetConfig:       return QStringLiteral("GET_CONFIG");
+    case DcpCommand::Reset:           return QStringLiteral("RESET");
+    case DcpCommand::UartWrite:       return QStringLiteral("UART_WRITE");
+    case DcpCommand::UartRxEvent:     return QStringLiteral("UART_RX");
+    case DcpCommand::HeartbeatEvent:  return QStringLiteral("HEARTBEAT");
+    case DcpCommand::ErrorEvent:      return QStringLiteral("ERROR");
+    }
+
+    return QStringLiteral("UNKNOWN_COMMAND");
+}
+
+QString dcpStatusToString(DcpStatus status)
+{
+    switch (status) {
+    case DcpStatus::Ok:               return QStringLiteral("OK");
+    case DcpStatus::InvalidCommand:   return QStringLiteral("INVALID_COMMAND");
+    case DcpStatus::InvalidParameter: return QStringLiteral("INVALID_PARAMETER");
+    case DcpStatus::InvalidState:     return QStringLiteral("INVALID_STATE");
+    case DcpStatus::NotSupported:     return QStringLiteral("NOT_SUPPORTED");
+    case DcpStatus::Busy:             return QStringLiteral("BUSY");
+    case DcpStatus::Timeout:          return QStringLiteral("TIMEOUT");
+    case DcpStatus::BufferFull:       return QStringLiteral("BUFFER_FULL");
+    case DcpStatus::Nack:             return QStringLiteral("NACK");
+    case DcpStatus::HardwareError:    return QStringLiteral("HARDWARE_ERROR");
+    case DcpStatus::ProtocolError:    return QStringLiteral("PROTOCOL_ERROR");
+    }
+
+    return QStringLiteral("UNKNOWN_STATUS");
+}
+
+QString dcpParseErrorToString(DcpParseError err)
+{
     switch (err) {
-    case DcpError::CrcFail:              return QStringLiteral("CRC_FAIL");
-    case DcpError::VersionMismatch:      return QStringLiteral("VERSION_MISMATCH");
-    case DcpError::UnsupportedInterface: return QStringLiteral("UNSUPPORTED_INTERFACE");
-    case DcpError::PayloadTooLarge:      return QStringLiteral("PAYLOAD_TOO_LARGE");
-    case DcpError::MalformedFrame:       return QStringLiteral("MALFORMED_FRAME");
-    case DcpError::I2cNack:              return QStringLiteral("I2C_NACK");
-    case DcpError::I2cTimeout:           return QStringLiteral("I2C_TIMEOUT");
+    case DcpParseError::CrcFail:               return QStringLiteral("CRC_FAIL");
+    case DcpParseError::VersionMismatch:       return QStringLiteral("VERSION_MISMATCH");
+    case DcpParseError::UnexpectedMessageType: return QStringLiteral("UNEXPECTED_MESSAGE_TYPE");
+    case DcpParseError::PayloadTooLarge:       return QStringLiteral("PAYLOAD_TOO_LARGE");
     }
 
     return QStringLiteral("UNKNOWN_ERROR");
 }
 
-QByteArray dcpEncode(DcpCmd cmd, DcpInterface iface, uint8_t txnId,
-                      const QByteArray &payload) {
-    QByteArray body;
-    QByteArray truncated = payload;
-    if (truncated.size() > kDcpMaxPayload) truncated.truncate(kDcpMaxPayload);
+uint16_t dcpCrc16(const QByteArray &data)
+{
+    uint16_t crc = 0xFFFF;
+    for (char c : data) {
+        crc ^= uint16_t(uint8_t(c) << 8);
+        for (int i = 0; i < 8; i++)
+            crc = (crc & 0x8000) ? uint16_t((crc << 1) ^ 0x1021) : uint16_t(crc << 1);
+    }
 
-    body.reserve(6 + truncated.size());
-    body.append(char(kDcpVersion));
-    body.append(char(static_cast<uint8_t>(cmd)));
-    body.append(char(static_cast<uint8_t>(iface)));
-    body.append(char(txnId));
-    body.append(char(uint8_t(truncated.size() >> 8)));
-    body.append(char(uint8_t(truncated.size() & 0xFF)));
-    body.append(truncated);
-
-    QByteArray frame;
-    frame.reserve(2 + body.size());
-    frame.append(char(kDcpSof));
-    frame.append(body);
-    frame.append(char(dcpCrc8(reinterpret_cast<const uint8_t *>(body.constData()),
-                               body.size())));
-
-    return frame;
+    return crc;
 }
 
-void DcpParser::feed(const QByteArray &data) {
+QByteArray dcpEncode(const DcpFrame &frame)
+{
+    Q_ASSERT(frame.payload.size() <= kDcpMaxPayload);
+
+    QByteArray body;
+    body.reserve(kDcpHeaderSize - 2 + frame.payload.size());
+    appendLe(body, kDcpVersion);
+    appendLe(body, static_cast<uint8_t>(frame.type));
+    appendLe(body, static_cast<uint8_t>(frame.peripheral));
+    appendLe(body, frame.resourceId);
+    appendLe(body, static_cast<uint16_t>(frame.command));
+    appendLe(body, frame.requestId);
+    appendLe(body, uint16_t(frame.payload.size()));
+    body.append(frame.payload);
+
+    QByteArray raw;
+    raw.reserve(2 + body.size() + kDcpCrcSize);
+    appendLe(raw, kDcpSync1);
+    appendLe(raw, kDcpSync2);
+    raw.append(body);
+    appendLe(raw, dcpCrc16(body));
+
+    return raw;
+}
+
+QByteArray dcpEncodeUartConfig(const DcpUartConfig &config)
+{
+    QByteArray payload;
+    appendLe(payload, config.baudRate);
+    appendLe(payload, config.dataBits);
+    appendLe(payload, config.parity);
+    appendLe(payload, config.stopBits);
+
+    return payload;
+}
+
+QByteArray dcpEncodeUartWrite(const QByteArray &data)
+{
+    Q_ASSERT(data.size() <= kDcpMaxUartWrite);
+
+    QByteArray payload;
+    appendLe(payload, uint32_t(0)); /* execute_after_us: right away */
+    appendLe(payload, uint16_t(data.size()));
+    payload.append(data);
+
+    return payload;
+}
+
+bool dcpDecodeStatus(const QByteArray &payload, DcpStatus &status, QByteArray &rest)
+{
+    if (payload.size() < 2) return false;
+
+    status = static_cast<DcpStatus>(readLe<uint16_t>(payload, 0));
+    rest = payload.mid(2);
+
+    return true;
+}
+
+bool dcpDecodeUartConfig(const QByteArray &payload, DcpUartConfig &config)
+{
+    if (payload.size() != 7) return false;
+
+    config.baudRate = readLe<uint32_t>(payload, 0);
+    config.dataBits = uint8_t(payload.at(4));
+    config.parity = uint8_t(payload.at(5));
+    config.stopBits = uint8_t(payload.at(6));
+
+    return true;
+}
+
+bool dcpDecodeUartWriteResponse(const QByteArray &payload, uint16_t &bytesAccepted)
+{
+    if (payload.size() != 2) return false;
+
+    bytesAccepted = readLe<uint16_t>(payload, 0);
+
+    return true;
+}
+
+bool dcpDecodeUartRxEvent(const QByteArray &payload, QByteArray &data)
+{
+    /* timestamp_us:u32, data_length:u16, data */
+    if (payload.size() < 6) return false;
+    if (payload.size() != 6 + int(readLe<uint16_t>(payload, 4))) return false;
+
+    data = payload.mid(6);
+
+    return true;
+}
+
+void DcpParser::feed(const QByteArray &data)
+{
     rx_.append(data);
 }
 
-void DcpParser::reset() {
-    state_ = State::WaitSof;
+void DcpParser::reset()
+{
+    rx_.clear();
+    rawFrame_.clear();
 }
 
-DcpPopResult DcpParser::step(uint8_t b, DcpFrame &out, DcpError &errOut) {
-    if (state_ != State::WaitSof) rawFrame_.append(char(b));
+DcpPopResult DcpParser::step(uint8_t b, DcpFrame &out, DcpParseError &errOut)
+{
+    if (rawFrame_.isEmpty()) {
+        if (b == kDcpSync1) rawFrame_.append(char(b));
+        return DcpPopResult::None;
+    }
 
-    switch (state_) {
-    case State::WaitSof:
-        if (b == kDcpSof) {
-            crc_ = 0;
-            rawFrame_.clear();
+    if (rawFrame_.size() == 1) {
+        if (b == kDcpSync2)
             rawFrame_.append(char(b));
-            state_ = State::Ver;
-        }
-
+        else if (b != kDcpSync1)
+            rawFrame_.clear();
         return DcpPopResult::None;
-
-    case State::Ver:
-        ver_ = b;
-        crc_ = dcpCrc8Update(crc_, b);
-
-        if (ver_ != kDcpVersion) {
-            out = DcpFrame{};
-            out.ver = ver_;
-            out.cmd = DcpCmd::Err;
-            out.interface = DcpInterface::System;
-            out.txnId = 0;
-            errOut = DcpError::VersionMismatch;
-            reset();
-            return DcpPopResult::ProtocolError;
-        }
-
-        state_ = State::Cmd;
-
-        return DcpPopResult::None;
-
-    case State::Cmd:
-        cmd_ = b;
-        crc_ = dcpCrc8Update(crc_, b);
-        state_ = State::Interface;
-
-        return DcpPopResult::None;
-
-    case State::Interface:
-        iface_ = b;
-        crc_ = dcpCrc8Update(crc_, b);
-        state_ = State::TxnId;
-
-        return DcpPopResult::None;
-
-    case State::TxnId:
-        txnId_ = b;
-        crc_ = dcpCrc8Update(crc_, b);
-        state_ = State::LenHi;
-
-        return DcpPopResult::None;
-
-    case State::LenHi:
-        len_ = uint16_t(uint16_t(b) << 8);
-        crc_ = dcpCrc8Update(crc_, b);
-        state_ = State::LenLo;
-
-        return DcpPopResult::None;
-
-    case State::LenLo:
-        len_ = uint16_t(len_ | b);
-        crc_ = dcpCrc8Update(crc_, b);
-
-        if (len_ > kDcpMaxPayload) {
-            out = DcpFrame{};
-            out.ver = ver_;
-            out.cmd = DcpCmd::Err;
-            out.interface = static_cast<DcpInterface>(iface_);
-            out.txnId = txnId_;
-            errOut = DcpError::PayloadTooLarge;
-            reset();
-
-            return DcpPopResult::ProtocolError;
-        }
-
-        payloadBuf_.clear();
-        payloadBuf_.reserve(len_);
-        state_ = (len_ == 0) ? State::Crc : State::Payload;
-
-        return DcpPopResult::None;
-
-    case State::Payload:
-        payloadBuf_.append(char(b));
-        crc_ = dcpCrc8Update(crc_, b);
-        if (payloadBuf_.size() >= int(len_)) state_ = State::Crc;
-
-        return DcpPopResult::None;
-
-    case State::Crc:
-        if (b != crc_) {
-            out = DcpFrame{};
-            out.ver = ver_;
-            out.cmd = DcpCmd::Err;
-            out.interface = static_cast<DcpInterface>(iface_);
-            out.txnId = txnId_;
-            errOut = DcpError::CrcFail;
-            reset();
-
-            return DcpPopResult::ProtocolError;
-        }
-
-        out.ver = ver_;
-        out.cmd = static_cast<DcpCmd>(cmd_);
-        out.interface = static_cast<DcpInterface>(iface_);
-        out.txnId = txnId_;
-        out.payload = payloadBuf_;
-        reset();
-
-        return DcpPopResult::Frame;
     }
 
-    return DcpPopResult::None;
+    rawFrame_.append(char(b));
+    if (rawFrame_.size() < kDcpHeaderSize) return DcpPopResult::None;
+
+    if (rawFrame_.size() == kDcpHeaderSize) {
+        const auto type = static_cast<DcpMessageType>(uint8_t(rawFrame_.at(3)));
+        payloadSize_ = readLe<uint16_t>(rawFrame_, 12);
+
+        if (uint8_t(rawFrame_.at(2)) != kDcpVersion) {
+            errOut = DcpParseError::VersionMismatch;
+            return DcpPopResult::ProtocolError;
+        }
+        if (type != DcpMessageType::Response && type != DcpMessageType::Event) {
+            errOut = DcpParseError::UnexpectedMessageType;
+            return DcpPopResult::ProtocolError;
+        }
+        if (payloadSize_ > kDcpMaxPayload) {
+            errOut = DcpParseError::PayloadTooLarge;
+            return DcpPopResult::ProtocolError;
+        }
+
+        return DcpPopResult::None;
+    }
+
+    const int crcOffset = kDcpHeaderSize + payloadSize_;
+    if (rawFrame_.size() < crcOffset + kDcpCrcSize) return DcpPopResult::None;
+
+    if (readLe<uint16_t>(rawFrame_, crcOffset) != dcpCrc16(rawFrame_.mid(2, crcOffset - 2))) {
+        errOut = DcpParseError::CrcFail;
+        return DcpPopResult::ProtocolError;
+    }
+
+    out.type = static_cast<DcpMessageType>(uint8_t(rawFrame_.at(3)));
+    out.peripheral = static_cast<DcpPeripheral>(uint8_t(rawFrame_.at(4)));
+    out.resourceId = uint8_t(rawFrame_.at(5));
+    out.command = static_cast<DcpCommand>(readLe<uint16_t>(rawFrame_, 6));
+    out.requestId = readLe<uint32_t>(rawFrame_, 8);
+    out.payload = rawFrame_.mid(kDcpHeaderSize, payloadSize_);
+
+    return DcpPopResult::Frame;
 }
 
-DcpPopResult DcpParser::popFrame(DcpFrame &out, DcpError &errOut, QByteArray &rawOut) {
+DcpPopResult DcpParser::popFrame(DcpFrame &out, DcpParseError &errOut, QByteArray &rawOut)
+{
     DcpPopResult result = DcpPopResult::None;
+    int pos = 0;
 
-    while (rxPos_ < rx_.size()) {
-        uint8_t b = static_cast<uint8_t>(rx_.at(rxPos_++));
-        result = step(b, out, errOut);
+    while (pos < rx_.size() && result == DcpPopResult::None)
+        result = step(uint8_t(rx_.at(pos++)), out, errOut);
 
-        if (result != DcpPopResult::None) {
-            rawOut = rawFrame_;
-            break;
-        }
-    }
+    rx_.remove(0, pos);
 
-    if (rxPos_ > 0) {
-        rx_.remove(0, rxPos_);
-        rxPos_ = 0;
+    if (result != DcpPopResult::None) {
+        rawOut = rawFrame_;
+        rawFrame_.clear();
     }
 
     return result;

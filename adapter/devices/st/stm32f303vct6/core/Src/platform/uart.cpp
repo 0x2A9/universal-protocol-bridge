@@ -31,6 +31,10 @@ bool Uart::Init(void) {
 bool Uart::Reconfigure(const UartConfig &cfg) {
   HAL_UART_DeInit(&huart2);
 
+  /* Drop data received with the old settings. The interrupt is off here. */
+  rx_buf_.Drop(rx_buf_.Count());
+  is_new_rx_data_ = false;
+
   huart2.Instance = USART2;
   huart2.Init.BaudRate = cfg.baud;
 

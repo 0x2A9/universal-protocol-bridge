@@ -7,8 +7,8 @@ namespace dcp {
 
 enum class MessageId : uint16_t {
   /* System: 0x0000 - 0x00FF */
-  kGetProtocolInfo = 0x0001, /* reserved info */
-  kPing = 0x0002, /* reserved for PING */
+  kGetProtocolInfo = 0x0001, /* reserved */
+  kPing = 0x0002, /* reserved */
   kGetCapabilities = 0x0003,
   kGetStatus = 0x0004, /* reserved */
 
@@ -22,11 +22,11 @@ enum class MessageId : uint16_t {
   /* UART: 0x0200 - 0x02FF */
   kWriteUart = 0x0200,
 
-  /* I2C: 0x0300 - 0x03FF (reserved, not implemented) */
+  /* I2C: 0x0300 - 0x03FF, reserved */
 
   /* Events */
   kUartRxEvent = 0x8000,
-  kHeartbeatEvent = 0x8001, /* reserved */
+  kHeartbeatEvent = 0x8001,
   kErrorEvent = 0x8F00,
   kOverflowEvent = 0x8F01, /* reserved */
 };

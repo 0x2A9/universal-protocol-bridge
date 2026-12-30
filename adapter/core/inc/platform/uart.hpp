@@ -6,13 +6,13 @@
 #include "queue.hpp"
 
 struct UartConfig {
-  uint32_t baud = 115200;
+  uint32_t baud = 115200; /* keep in sync with the device's Uart::Init() */
   uint8_t data_bits = 8;
   uint8_t stop_bits = 1;
   uint8_t parity = 0; /* 0=None, 1=Even, 2=Odd */
 };
 
-/* Platform interface: implemented by each device under devices/ */
+/* Each device has its own implementation, see devices/ */
 class Uart {
  public:
   explicit Uart(void);
@@ -36,7 +36,7 @@ class Uart {
 
   bool is_new_rx_data_ = false;
 
-  /* UART Rx ISR triggered as soon as it is filled */
+  /* The Rx interrupt callback fires once this is full */
   uint8_t rx_tmp_[kRxTmpBufSize];
   Queue rx_buf_;
 };

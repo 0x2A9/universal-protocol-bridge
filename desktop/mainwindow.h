@@ -5,10 +5,13 @@
 #include <QSerialPort>
 #include <QSettings>
 #include <QList>
+#include <QHash>
 #include <QStringView>
 #include <QLatin1StringView>
 #include <QElapsedTimer>
 #include <QDateTime>
+
+#include <optional>
 
 #include "dcp.h"
 
@@ -34,10 +37,7 @@ public:
 
 private slots:
     void saveDevice();
-    void saveBaudRate();
-    void saveDataBits();
-    void saveStopBits();
-    void saveParity();
+    void saveUartSettings();
 
     void onSendMessage();
     void onSerialDataReady();
@@ -65,7 +65,7 @@ private:
     inline static constexpr QLatin1StringView LINE_LF   {"LF"};
     inline static constexpr QLatin1StringView LINE_CRLF {"CRLF"};
 
-    static constexpr int DEF_BAUDRATE = 9600;
+    static constexpr int DEF_BAUDRATE = 115200;
     static constexpr QSerialPort::DataBits DEF_DATABITS = QSerialPort::Data8;
     static constexpr QSerialPort::StopBits DEF_STOPBITS = QSerialPort::OneStop;
     inline static constexpr QLatin1StringView DEF_DEVICE {"/dev/ttyUSB0"};
@@ -83,18 +83,17 @@ private:
                        const QColor &color);
     void appendRx(const QByteArray &data);
     void appendTx(const QByteArray &data);
+    void appendError(const QString &text);
 
     struct DcpLogEntry {
         QDateTime timestamp;
         bool isTx = false;
         QByteArray raw;
-        bool isError = false;
-        DcpError errCode = DcpError::MalformedFrame;
+        std::optional<DcpParseError> error;
     };
 
     void logDcpFrame(bool isTx, const QByteArray &raw,
-                     bool isError = false,
-                     DcpError errCode = DcpError::MalformedFrame);
+                     std::optional<DcpParseError> error = std::nullopt);
     void renderDcpEntry(const DcpLogEntry &entry);
     void rebuildDcpLog();
 
@@ -103,11 +102,14 @@ private:
     void setConnectionState(ConnectionState state);
     inline static QString connectionStateText(ConnectionState state);
 
-    uint8_t nextTxnId();
     void handleDcpFrame(const DcpFrame &frame);
-    void sendDcpFrame(DcpCmd cmd, DcpInterface iface, uint8_t txnId,
-                      const QByteArray &payload = QByteArray());
+    void handleDcpResponse(const DcpFrame &frame);
+    // Returns the request id
+    uint32_t sendDcpRequest(DcpCommand command, DcpPeripheral peripheral,
+                            const QByteArray &payload = QByteArray());
     void sendUartCfgFrame();
+    void requestUartCfg();
+    void applyUartCfg(const DcpUartConfig &config);
 
     std::optional<ConnectionState> connectionState;
 
@@ -119,7 +121,8 @@ private:
     QElapsedTimer lastRxTimer;
 
     DcpParser dcpParser;
-    uint8_t txnIdCounter = 0;
+    uint32_t requestIdCounter = 0;
+    QHash<uint32_t, int> pendingWrites; // request id -> bytes sent
     QList<DcpLogEntry> dcpEntries;
 
 signals:
